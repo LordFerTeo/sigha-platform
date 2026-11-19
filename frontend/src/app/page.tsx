@@ -612,7 +612,7 @@ export default function SighaApp() {
             )}
 
             <a
-              href={`${API_URL}/excel/exportar/${periodoId}`}
+              href={`${API_URL}/excel/exportar/${periodoId}${usuario.rol === "DOCENTE" ? `?docente_id=${usuario.id}` : ""}`}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-xs font-semibold text-white transition"
             >
               <FileSpreadsheet className="w-3.5 h-3.5" />
@@ -1278,110 +1278,148 @@ export default function SighaApp() {
       </main>
 
       {/* MODAL DE ASIGNACIÓN MANUAL */}
-      {modalManual && (
-        <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4 z-50 no-print">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200">
-            <div className="flex items-center justify-between mb-1">
-              <h3 className="font-bold text-base text-slate-900">Fijar Bloque Manual (Con Candado)</h3>
-              <button
-                type="button"
-                onClick={() => {
-                  setModalManual(false);
-                  setErrorModal(null);
-                }}
-                className="text-slate-400 hover:text-slate-700 text-sm font-bold cursor-pointer"
-              >
-                ✕
-              </button>
-            </div>
-            <p className="text-xs text-slate-500 mb-4">
-              Verifica disponibilidad docente, jornada del paralelo, laboratorio/aforo, tope 20h y cero cruces.
-            </p>
+      {modalManual && (() => {
+        const asigSel = asignaciones.find((a) => a.id === Number(formManual.asignacion_id)) || asignaciones[0];
+        const espaciosValidos = espacios.filter((e) =>
+          asigSel ? (asigSel.requiere_laboratorio ? e.tipo === "LABORATORIO" : e.tipo === "AULA") : true
+        );
+        const franjasValidas = franjas.filter((f) =>
+          asigSel && asigSel.paralelo_texto ? f.jornada === (asigSel.paralelo_texto.includes("VESPERTINA") ? "VESPERTINA" : "MATUTINA") : true
+        );
+        const espacioActual = espaciosValidos.some((e) => e.id === Number(formManual.espacio_id))
+          ? formManual.espacio_id
+          : (espaciosValidos[0]?.id || formManual.espacio_id);
+        const franjaActual = franjasValidas.some((f) => f.id === Number(formManual.franja_id))
+          ? formManual.franja_id
+          : (franjasValidas[0]?.id || formManual.franja_id);
 
-            {errorModal && (
-              <div className="mb-4 p-3.5 rounded-xl bg-red-50 border border-red-300 text-red-900 text-xs flex items-start gap-2.5">
-                <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
-                <div>
-                  <p className="font-bold text-red-800">No se puede asignar este bloque</p>
-                  <p className="mt-0.5 leading-relaxed">{errorModal}</p>
-                </div>
-              </div>
-            )}
-
-            <form onSubmit={guardarBloqueManual} className="space-y-3.5 text-xs">
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">Asignación (Paralelo · Materia · Docente)</label>
-                <select
-                  value={formManual.asignacion_id}
-                  onChange={(e) => {
-                    setErrorModal(null);
-                    setFormManual({ ...formManual, asignacion_id: Number(e.target.value) });
-                  }}
-                  className="w-full p-2.5 border border-slate-300 rounded-lg bg-slate-50 font-medium"
-                >
-                  {asignaciones.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.paralelo_texto} — {a.asignatura_nombre} {a.requiere_laboratorio ? "[Req. LAB]" : "[AULA]"} ({a.docente_nombre})
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">Día y Franja Horaria</label>
-                <select
-                  value={formManual.franja_id}
-                  onChange={(e) => {
-                    setErrorModal(null);
-                    setFormManual({ ...formManual, franja_id: Number(e.target.value) });
-                  }}
-                  className="w-full p-2.5 border border-slate-300 rounded-lg bg-slate-50 font-medium"
-                >
-                  {franjas.map((f) => (
-                    <option key={f.id} value={f.id}>
-                      {DIAS.find((d) => d.id === f.dia_semana)?.nombre} · {f.hora_inicio}-{f.hora_fin} ({f.jornada})
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">Aula o Laboratorio</label>
-                <select
-                  value={formManual.espacio_id}
-                  onChange={(e) => {
-                    setErrorModal(null);
-                    setFormManual({ ...formManual, espacio_id: Number(e.target.value) });
-                  }}
-                  className="w-full p-2.5 border border-slate-300 rounded-lg bg-slate-50 font-medium"
-                >
-                  {espacios.map((e) => (
-                    <option key={e.id} value={e.id}>
-                      {e.codigo} — {e.tipo} (Aforo: {e.capacidad} est.)
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+        return (
+          <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4 z-50 no-print">
+            <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200">
+              <div className="flex items-center justify-between mb-1">
+                <h3 className="font-bold text-base text-slate-900">Asignar Clase Manualmente</h3>
                 <button
                   type="button"
                   onClick={() => {
                     setModalManual(false);
                     setErrorModal(null);
                   }}
-                  className="px-4 py-2 rounded-lg border border-slate-300 text-slate-700 font-semibold hover:bg-slate-50 cursor-pointer"
+                  className="text-slate-400 hover:text-slate-700 text-sm font-bold cursor-pointer"
                 >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 rounded-lg bg-indigo-600 text-white font-bold hover:bg-indigo-700 shadow-sm cursor-pointer"
-                >
-                  Validar y Fijar Bloque
+                  ✕
                 </button>
               </div>
-            </form>
+              <p className="text-xs text-slate-500 mb-4">
+                Los horarios y espacios se filtran automáticamente según la jornada y tipo de materia.
+              </p>
+
+              {errorModal && (
+                <div className="mb-4 p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-xs flex items-start gap-2.5">
+                  <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="font-bold text-amber-900">Horario no disponible</p>
+                    <p className="mt-0.5 leading-relaxed">{errorModal}</p>
+                  </div>
+                </div>
+              )}
+
+              <form
+                onSubmit={(e) => {
+                  formManual.espacio_id = Number(espacioActual);
+                  formManual.franja_id = Number(franjaActual);
+                  guardarBloqueManual(e);
+                }}
+                className="space-y-3.5 text-xs"
+              >
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Materia y Paralelo</label>
+                  <select
+                    value={formManual.asignacion_id}
+                    onChange={(e) => {
+                      const nuevaAsigId = Number(e.target.value);
+                      const nuevaAsig = asignaciones.find((a) => a.id === nuevaAsigId);
+                      const espOk = espacios.find((sp) =>
+                        nuevaAsig ? (nuevaAsig.requiere_laboratorio ? sp.tipo === "LABORATORIO" : sp.tipo === "AULA") : true
+                      );
+                      const frOk = franjas.find((fr) =>
+                        nuevaAsig ? fr.jornada === (nuevaAsig.paralelo_texto.includes("VESPERTINA") ? "VESPERTINA" : "MATUTINA") : true
+                      );
+                      setErrorModal(null);
+                      setFormManual({
+                        asignacion_id: nuevaAsigId,
+                        espacio_id: espOk ? espOk.id : formManual.espacio_id,
+                        franja_id: frOk ? frOk.id : formManual.franja_id,
+                      });
+                    }}
+                    className="w-full p-2.5 border border-slate-300 rounded-lg bg-slate-50 font-medium"
+                  >
+                    {asignaciones.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.paralelo_texto} — {a.asignatura_nombre} ({a.docente_nombre})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Día y Hora Disponibles</label>
+                  <select
+                    value={franjaActual}
+                    onChange={(e) => {
+                      setErrorModal(null);
+                      setFormManual({ ...formManual, franja_id: Number(e.target.value) });
+                    }}
+                    className="w-full p-2.5 border border-slate-300 rounded-lg bg-slate-50 font-medium"
+                  >
+                    {franjasValidas.map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {DIAS.find((d) => d.id === f.dia_semana)?.nombre} · {f.hora_inicio} a {f.hora_fin}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    {asigSel?.requiere_laboratorio ? "Laboratorio Disponible" : "Aula Disponible"}
+                  </label>
+                  <select
+                    value={espacioActual}
+                    onChange={(e) => {
+                      setErrorModal(null);
+                      setFormManual({ ...formManual, espacio_id: Number(e.target.value) });
+                    }}
+                    className="w-full p-2.5 border border-slate-300 rounded-lg bg-slate-50 font-medium"
+                  >
+                    {espaciosValidos.map((e) => (
+                      <option key={e.id} value={e.id}>
+                        {e.codigo} (Capacidad: {e.capacidad} estudiantes)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setModalManual(false);
+                      setErrorModal(null);
+                    }}
+                    className="px-4 py-2 rounded-lg border border-slate-300 text-slate-700 font-semibold hover:bg-slate-50 cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-4 py-2 rounded-lg bg-indigo-600 text-white font-bold hover:bg-indigo-700 shadow-sm cursor-pointer"
+                  >
+                    Guardar y Fijar Clase
+                  </button>
+                </div>
+              </form>
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 }
+

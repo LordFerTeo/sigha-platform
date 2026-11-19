@@ -1,4 +1,4 @@
-from io import BytesIO
+﻿from io import BytesIO
 from typing import Tuple
 import openpyxl
 from openpyxl.styles import Font, PatternFill
@@ -250,7 +250,7 @@ class ExcelSighaAdapter:
                 periodo_codigo,
                 b.asignacion.paralelo.nivel,
                 b.asignacion.paralelo.codigo,
-                b.franja.jornada,
+                b.franja.jornada.value,
                 b.asignacion.asignatura.codigo,
                 b.asignacion.asignatura.nombre,
                 b.asignacion.docente.nombres,

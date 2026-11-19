@@ -447,7 +447,7 @@ def exportar_horarios_excel(periodo_id: int, db: Session = Depends(get_db)):
     periodo = repo.obtener_periodo(periodo_id)
     if not periodo:
         raise HTTPException(status_code=404, detail="Periodo no encontrado.")
-    bloques = repo.listar_bloques_periodo(periodo_id)
+    bloques = [b for b in repo.listar_bloques_periodo(periodo_id) if docente_id is None or b.asignacion.docente.id == docente_id]
     stream = ExcelSighaAdapter.exportar_horarios_excel(periodo.codigo, bloques)
     return StreamingResponse(
         stream,
