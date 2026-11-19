@@ -10,16 +10,25 @@ from sqlalchemy.orm import relationship
 from app.infrastructure.database.conexion import Base
 
 
+class InstitucionORM(Base):
+    __tablename__ = "instituciones"
+    id = Column(Integer, primary_key=True, index=True)
+    siglas = Column(String(20), unique=True, nullable=False)
+    nombre = Column(String(160), nullable=False)
+
+
 class PeriodoORM(Base):
     __tablename__ = "periodos_academicos"
     id = Column(Integer, primary_key=True, index=True)
+    institucion_id = Column(Integer, ForeignKey("instituciones.id"), nullable=False, default=1)
     codigo = Column(String(30), unique=True, nullable=False)
-    estado = Column(String(20), nullable=False, default="ACTIVO")
+    estado = Column(String(20), nullable=False, default="ACTIVO")  # PLANIFICACION | ACTIVO | CERRADO
 
 
 class CarreraORM(Base):
     __tablename__ = "carreras"
     id = Column(Integer, primary_key=True, index=True)
+    institucion_id = Column(Integer, ForeignKey("instituciones.id"), nullable=False, default=1)
     codigo = Column(String(20), unique=True, nullable=False)
     nombre = Column(String(120), nullable=False)
 
@@ -27,6 +36,7 @@ class CarreraORM(Base):
 class UsuarioORM(Base):
     __tablename__ = "usuarios"
     id = Column(Integer, primary_key=True, index=True)
+    institucion_id = Column(Integer, ForeignKey("instituciones.id"), nullable=False, default=1)
     cedula = Column(String(20), unique=True, nullable=False)
     nombres = Column(String(120), nullable=False)
     correo = Column(String(120), unique=True, nullable=False)
@@ -38,13 +48,29 @@ class UsuarioORM(Base):
     carrera_id = Column(Integer, ForeignKey("carreras.id"), nullable=True)
 
 
+class CoordinadorCarreraORM(Base):
+    __tablename__ = "coordinador_carreras"
+    id = Column(Integer, primary_key=True, index=True)
+    usuario_id = Column(Integer, ForeignKey("usuarios.id"), nullable=False)
+    carrera_id = Column(Integer, ForeignKey("carreras.id"), nullable=False)
+
+    usuario = relationship("UsuarioORM")
+    carrera = relationship("CarreraORM")
+
+    __table_args__ = (
+        UniqueConstraint("usuario_id", "carrera_id", name="uq_coordinador_carrera"),
+    )
+
+
 class EspacioFisicoORM(Base):
     __tablename__ = "espacios_fisicos"
     id = Column(Integer, primary_key=True, index=True)
+    institucion_id = Column(Integer, ForeignKey("instituciones.id"), nullable=False, default=1)
     codigo = Column(String(30), unique=True, nullable=False)
     tipo = Column(String(20), nullable=False)  # AULA | LABORATORIO
     capacidad = Column(Integer, nullable=False)
     tiene_proyector = Column(Boolean, default=True)
+    recursos = Column(String(200), default="Proyector, Pizarra")
 
 
 class ParaleloORM(Base):
@@ -56,6 +82,8 @@ class ParaleloORM(Base):
     codigo = Column(String(10), nullable=False)
     jornada = Column(String(20), nullable=False)  # MATUTINA | VESPERTINA | NOCTURNA
     num_estudiantes = Column(Integer, nullable=False)
+
+    carrera = relationship("CarreraORM")
 
 
 class AsignaturaORM(Base):
@@ -80,6 +108,20 @@ class FranjaHorariaORM(Base):
     hora_inicio = Column(String(10), nullable=False)
     hora_fin = Column(String(10), nullable=False)
     duracion_horas = Column(Integer, default=2)
+
+
+class DocenteDisponibilidadORM(Base):
+    __tablename__ = "docente_disponibilidad"
+    id = Column(Integer, primary_key=True, index=True)
+    periodo_id = Column(Integer, ForeignKey("periodos_academicos.id"), nullable=False)
+    docente_id = Column(Integer, ForeignKey("usuarios.id"), nullable=False)
+    franja_id = Column(Integer, ForeignKey("franjas_horarias.id"), nullable=False)
+    disponible = Column(Boolean, default=False)  # False = Bloqueado / No disponible
+    motivo = Column(String(120), default="Gestión / Reunión académica")
+
+    __table_args__ = (
+        UniqueConstraint("periodo_id", "docente_id", "franja_id", name="uq_docente_disp_franja"),
+    )
 
 
 class AsignacionAcademicaORM(Base):
@@ -110,7 +152,9 @@ class BloqueHorarioORM(Base):
     espacio = relationship("EspacioFisicoORM")
     franja = relationship("FranjaHorariaORM")
 
+    # LOS 3 CANDADOS UNIQUE A NIVEL DE MOTOR DE BASE DE DATOS (CERO CRUCES IMPOSIBLES)
     __table_args__ = (
         UniqueConstraint("periodo_id", "docente_id", "franja_id", name="uq_periodo_docente_franja"),
         UniqueConstraint("periodo_id", "paralelo_id", "franja_id", name="uq_periodo_paralelo_franja"),
+        UniqueConstraint("periodo_id", "espacio_id", "franja_id", name="uq_periodo_espacio_franja"),
     )

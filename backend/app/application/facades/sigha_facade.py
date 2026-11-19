@@ -1,5 +1,5 @@
 ﻿from typing import List, Optional
-from app.application.validators.cadena import SolicitudBloque, construir_cadena_validacion
+from app.application.validators.cadena import ContextoValidacion, construir_cadena_validacion
 from app.domain.entities.modelos import (
     AsignacionAcademica,
     BloqueHorario,
@@ -9,30 +9,24 @@ from app.domain.entities.modelos import (
 )
 from app.domain.interfaces.contratos import (
     IGeneradorHorariosStrategy,
-    INotificadorObserver,
+    IObserverHorario,
     IRepositorioHorarios,
 )
 
 
 class SighaSchedulingFacade:
-    """
-    Fachada central del sistema SIGHA.
-    Coordina validaciones, generación automática (total o por nivel),
-    asignación manual y notificaciones a observadores.
-    """
-
     def __init__(
         self,
         repositorio: IRepositorioHorarios,
-        estrategia_generacion: IGeneradorHorariosStrategy,
-        observadores: Optional[List[INotificadorObserver]] = None,
+        generador: IGeneradorHorariosStrategy,
+        observadores: Optional[List[IObserverHorario]] = None,
     ):
         self._repo = repositorio
-        self._generador = estrategia_generacion
+        self._generador = generador
         self._observadores = observadores or []
-        self._validador = construir_cadena_validacion()
+        self._cadena_validacion = construir_cadena_validacion()
 
-    def _emitir_evento(self, evento: str, detalle: str) -> None:
+    def _notificar(self, evento: str, detalle: str) -> None:
         for obs in self._observadores:
             obs.notificar(evento, detalle)
 
@@ -43,17 +37,13 @@ class SighaSchedulingFacade:
         franja: FranjaHoraria,
         espacio: Optional[EspacioFisico],
         fijado: bool = True,
+        excluir_bloque_id: Optional[int] = None,
     ) -> BloqueHorario:
-        existentes = self._repo.listar_bloques_periodo(periodo.id)
-        solicitud = SolicitudBloque(
-            periodo=periodo,
-            asignacion=asignacion,
-            franja=franja,
-            espacio=espacio,
-            bloques_existentes=existentes,
-        )
-        self._validador.validar(solicitud)
-
+        existentes = [
+            b for b in self._repo.listar_bloques_periodo(periodo.id)
+            if excluir_bloque_id is None or b.id != excluir_bloque_id
+        ]
+        indisponibilidades = self._repo.listar_indisponibilidades(periodo.id)
         nuevo = BloqueHorario(
             id=None,
             periodo_id=periodo.id,
@@ -62,12 +52,15 @@ class SighaSchedulingFacade:
             espacio=espacio,
             fijado_manualmente=fijado,
         )
-        guardados = self._repo.guardar_bloques([nuevo])
-        self._emitir_evento(
-            "ASIGNACION_MANUAL",
-            f"{asignacion.asignatura.nombre} asignada a {asignacion.paralelo.nivel}-{asignacion.paralelo.codigo}",
+        ctx = ContextoValidacion(periodo, nuevo, existentes, indisponibilidades)
+        self._cadena_validacion.validar(ctx)
+
+        guardado = self._repo.guardar_bloque(nuevo)
+        self._notificar(
+            "BLOQUE_MANUAL_ASIGNADO",
+            f"{asignacion.asignatura.nombre} ({asignacion.paralelo.nivel}-{asignacion.paralelo.codigo}) -> Día {franja.dia_semana} {franja.hora_inicio}",
         )
-        return guardados[0]
+        return guardado
 
     def generar_horarios_automaticos(
         self,
@@ -77,39 +70,38 @@ class SighaSchedulingFacade:
         espacios: List[EspacioFisico],
         nivel_objetivo: Optional[int] = None,
     ) -> List[BloqueHorario]:
-        """
-        Genera horarios para toda la carrera (nivel_objetivo=None)
-        o exclusivamente para un nivel específico respetando niveles ya generados.
-        """
-        self._repo.eliminar_no_fijados(periodo.id, nivel=nivel_objetivo)
-        bloques_ocupados = self._repo.listar_bloques_periodo(periodo.id)
+        if not periodo.permite_edicion():
+            raise ValueError(
+                f"Operación bloqueada: El periodo '{periodo.codigo}' está {periodo.estado.value}."
+            )
 
-        # Filtrar asignaciones según alcance (todo o por nivel) y descontar bloques ya fijados
-        asignaciones_filtradas = [
-            a
-            for a in todas_asignaciones
+        self._repo.eliminar_bloques_no_fijos(periodo.id, nivel=nivel_objetivo)
+        bloques_fijos = self._repo.listar_bloques_periodo(periodo.id)
+        indisponibilidades = self._repo.listar_indisponibilidades(periodo.id)
+
+        asignaciones_objetivo = [
+            a for a in todas_asignaciones
             if nivel_objetivo is None or a.paralelo.nivel == nivel_objetivo
         ]
-
-        pendientes: List[AsignacionAcademica] = []
-        for asig in asignaciones_filtradas:
-            bloques_req = max(1, asig.asignatura.horas_semanales // asig.asignatura.duracion_bloque)
-            ya_fijados = sum(1 for b in bloques_ocupados if b.asignacion.id == asig.id)
-            if ya_fijados < bloques_req:
-                pendientes.append(asig)
+        if not asignaciones_objetivo:
+            raise ValueError("No existen asignaciones académicas configuradas para el alcance seleccionado.")
 
         generados = self._generador.generar(
             periodo=periodo,
-            asignaciones_pendientes=pendientes,
-            bloques_ocupados=bloques_ocupados,
-            franjas_disponibles=franjas,
-            espacios_disponibles=espacios,
+            asignaciones=asignaciones_objetivo,
+            franjas=franjas,
+            espacios=espacios,
+            bloques_fijos=bloques_fijos,
+            indisponibilidades=indisponibilidades,
         )
 
-        guardados = self._repo.guardar_bloques(generados)
-        alcance = f"Nivel {nivel_objetivo}" if nivel_objetivo else "Carrera Completa"
-        self._emitir_evento(
-            "GENERACION_AUTOMATICA",
-            f"Generados {len(guardados)} bloques sin cruces ({alcance}).",
+        resultado: List[BloqueHorario] = []
+        for b in generados:
+            resultado.append(self._repo.guardar_bloque(b))
+
+        alcance = f"Nivel {nivel_objetivo}" if nivel_objetivo else "Toda la Carrera"
+        self._notificar(
+            "GENERACION_AUTOMATICA_COMPLETADA",
+            f"Periodo {periodo.codigo} ({alcance}): {len(resultado)} bloques generados sin cruces.",
         )
-        return guardados
+        return resultado

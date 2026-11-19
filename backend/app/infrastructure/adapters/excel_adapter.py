@@ -18,7 +18,8 @@ class ExcelSighaAdapter:
     """
     Patrón Estructural ADAPTER:
     Traduce hojas de cálculo Excel administrativas (.xlsx) hacia el modelo
-    relacional de SIGHA y genera plantillas estandarizadas para el coordinador.
+    relacional de SIGHA, genera plantillas estandarizadas y exporta reportes
+    listos para el sistema institucional (SICSE).
     """
 
     @staticmethod
@@ -30,26 +31,23 @@ class ExcelSighaAdapter:
         # Hoja 1: Docentes
         ws_doc = wb.active
         ws_doc.title = "Docentes"
-        headers_doc = ["cedula", "nombres", "correo", "titulo", "max_horas_docencia"]
-        ws_doc.append(headers_doc)
+        ws_doc.append(["cedula", "nombres", "correo", "titulo", "max_horas_docencia"])
         ws_doc.append(["1315550001", "Ing. María Fernanda López", "mlopez@uleam.edu.ec", "Mgtr. en Sistemas", 20])
 
         # Hoja 2: Espacios
         ws_esp = wb.create_sheet("Espacios")
-        headers_esp = ["codigo", "tipo", "capacidad"]
-        ws_esp.append(headers_esp)
+        ws_esp.append(["codigo", "tipo", "capacidad"])
         ws_esp.append(["Lab-301", "LABORATORIO", 35])
         ws_esp.append(["Aula-205", "AULA", 45])
 
         # Hoja 3: Paralelos
         ws_par = wb.create_sheet("Paralelos")
-        headers_par = ["nivel", "codigo", "jornada", "num_estudiantes"]
-        ws_par.append(headers_par)
+        ws_par.append(["nivel", "codigo", "jornada", "num_estudiantes"])
         ws_par.append([2, "A", "MATUTINA", 32])
 
         # Hoja 4: Asignaturas_y_Carga
         ws_asig = wb.create_sheet("Asignaturas_y_Carga")
-        headers_asig = [
+        ws_asig.append([
             "nivel",
             "paralelo_codigo",
             "codigo_materia",
@@ -57,8 +55,7 @@ class ExcelSighaAdapter:
             "horas_semanales",
             "requiere_laboratorio",
             "cedula_docente",
-        ]
-        ws_asig.append(headers_asig)
+        ])
         ws_asig.append([2, "A", "TI-201", "Estructura de Datos", 6, "SI", "1315550001"])
 
         for ws in [ws_doc, ws_esp, ws_par, ws_asig]:
@@ -81,7 +78,6 @@ class ExcelSighaAdapter:
         creados = 0
         asignaciones_creadas = 0
 
-        # 1. Importar Docentes
         if "Docentes" in wb.sheetnames:
             ws = wb["Docentes"]
             for row in ws.iter_rows(min_row=2, values_only=True):
@@ -94,8 +90,7 @@ class ExcelSighaAdapter:
                     str(row[3] or "Ing.").strip(),
                     int(row[4] or 20),
                 )
-                existe = db.query(UsuarioORM).filter(UsuarioORM.cedula == cedula).first()
-                if not existe:
+                if not db.query(UsuarioORM).filter(UsuarioORM.cedula == cedula).first():
                     db.add(
                         UsuarioORM(
                             cedula=cedula,
@@ -112,7 +107,6 @@ class ExcelSighaAdapter:
                     creados += 1
             db.flush()
 
-        # 2. Importar Espacios Físicos
         if "Espacios" in wb.sheetnames:
             ws = wb["Espacios"]
             for row in ws.iter_rows(min_row=2, values_only=True):
@@ -125,8 +119,7 @@ class ExcelSighaAdapter:
                 )
                 if tipo not in ("AULA", "LABORATORIO"):
                     tipo = "AULA"
-                existe = db.query(EspacioFisicoORM).filter(EspacioFisicoORM.codigo == codigo).first()
-                if not existe:
+                if not db.query(EspacioFisicoORM).filter(EspacioFisicoORM.codigo == codigo).first():
                     db.add(
                         EspacioFisicoORM(
                             codigo=codigo, tipo=tipo, capacidad=capacidad, tiene_proyector=True
@@ -135,7 +128,6 @@ class ExcelSighaAdapter:
                     creados += 1
             db.flush()
 
-        # 3. Importar Paralelos
         if "Paralelos" in wb.sheetnames:
             ws = wb["Paralelos"]
             for row in ws.iter_rows(min_row=2, values_only=True):
@@ -170,7 +162,6 @@ class ExcelSighaAdapter:
                     creados += 1
             db.flush()
 
-        # 4. Importar Asignaturas y Asignaciones Académicas
         if "Asignaturas_y_Carga" in wb.sheetnames:
             ws = wb["Asignaturas_y_Carga"]
             for row in ws.iter_rows(min_row=2, values_only=True):
@@ -232,3 +223,73 @@ class ExcelSighaAdapter:
 
         db.commit()
         return creados, asignaciones_creadas
+
+    @staticmethod
+    def exportar_horarios_excel(periodo_codigo: str, bloques: list) -> BytesIO:
+        wb = openpyxl.Workbook()
+        header_fill = PatternFill(start_color="0F172A", end_color="0F172A", fill_type="solid")
+        header_font = Font(color="FFFFFF", bold=True)
+        dias_txt = {1: "Lunes", 2: "Martes", 3: "Miércoles", 4: "Jueves", 5: "Viernes"}
+
+        ws_sicse = wb.active
+        ws_sicse.title = "Formato_SICSE"
+        ws_sicse.append([
+            "Periodo", "Nivel", "Paralelo", "Jornada", "Código Materia",
+            "Asignatura", "Docente", "Cédula", "Día", "Hora Inicio",
+            "Hora Fin", "Espacio Físico", "Tipo Espacio", "Fijado Manual",
+        ])
+
+        horas_por_docente = {}
+        uso_espacios = {}
+
+        for b in bloques:
+            dia_nom = dias_txt.get(b.franja.dia_semana, str(b.franja.dia_semana))
+            esp_cod = b.espacio.codigo if b.espacio else "VIRTUAL"
+            esp_tipo = b.espacio.tipo if b.espacio else "VIRTUAL"
+            ws_sicse.append([
+                periodo_codigo,
+                b.asignacion.paralelo.nivel,
+                b.asignacion.paralelo.codigo,
+                b.franja.jornada,
+                b.asignacion.asignatura.codigo,
+                b.asignacion.asignatura.nombre,
+                b.asignacion.docente.nombres,
+                b.asignacion.docente.cedula,
+                dia_nom,
+                b.franja.hora_inicio,
+                b.franja.hora_fin,
+                esp_cod,
+                esp_tipo,
+                "SI" if b.fijado_manualmente else "NO",
+            ])
+
+            doc_key = (
+                b.asignacion.docente.cedula,
+                b.asignacion.docente.nombres,
+                b.asignacion.docente.max_horas_docencia,
+            )
+            horas_por_docente[doc_key] = horas_por_docente.get(doc_key, 0) + b.franja.duracion_horas
+            uso_espacios[esp_cod] = uso_espacios.get(esp_cod, 0) + b.franja.duracion_horas
+
+        ws_doc = wb.create_sheet("Resumen_Docentes")
+        ws_doc.append(["Cédula", "Docente", "Horas Clase Asignadas", "Tope Permitido", "Estado"])
+        for (ced, nom, tope), hrs in horas_por_docente.items():
+            estado = "OK" if hrs <= tope else "EXCEDIDO"
+            ws_doc.append([ced, nom, hrs, tope, estado])
+
+        ws_esp = wb.create_sheet("Ocupacion_Espacios")
+        ws_esp.append(["Espacio Físico", "Horas Ocupadas/Semana"])
+        for cod, hrs in uso_espacios.items():
+            ws_esp.append([cod, hrs])
+
+        for ws in [ws_sicse, ws_doc, ws_esp]:
+            for cell in ws[1]:
+                cell.fill = header_fill
+                cell.font = header_font
+            for col in ws.columns:
+                ws.column_dimensions[col[0].column_letter].width = 22
+
+        stream = BytesIO()
+        wb.save(stream)
+        stream.seek(0)
+        return stream

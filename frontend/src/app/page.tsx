@@ -2,26 +2,119 @@
 
 import React, { useEffect, useState } from "react";
 import {
-  Calendar,
-  Sparkles,
-  PlusCircle,
-  Trash2,
-  Printer,
-  LogOut,
-  AlertTriangle,
-  CheckCircle2,
-  Building2,
-  Users,
+  AlertCircle,
   BookOpen,
+  Building2,
+  Calendar,
+  CheckCircle2,
   Clock,
-  Lock,
-  FileSpreadsheet,
-  Upload,
   Download,
-  Sliders,
+  FileSpreadsheet,
+  GripVertical,
+  Layers,
+  Lock,
+  LogOut,
+  Plus,
+  Printer,
+  ShieldCheck,
+  Sparkles,
+  Trash2,
+  Unlock,
+  Upload,
+  UserCheck,
+  Users,
 } from "lucide-react";
 
 const API_URL = "http://127.0.0.1:8000/api/v1";
+
+interface UsuarioSesion {
+  id: number;
+  nombres: string;
+  correo: string;
+  rol: "ADMIN" | "COORDINADOR" | "DOCENTE";
+  carrera_id: number | null;
+  carreras: { id: number; codigo: string; nombre: string }[];
+}
+
+interface Periodo {
+  id: number;
+  codigo: string;
+  estado: "PLANIFICACION" | "ACTIVO" | "CERRADO";
+}
+
+interface Carrera {
+  id: number;
+  codigo: string;
+  nombre: string;
+}
+
+interface Paralelo {
+  id: number;
+  carrera_id: number;
+  carrera_codigo: string;
+  nivel: number;
+  codigo: string;
+  jornada: string;
+  num_estudiantes: number;
+}
+
+interface Asignatura {
+  id: number;
+  carrera_id: number;
+  nivel: number;
+  codigo: string;
+  nombre: string;
+  horas_semanales: number;
+  requiere_laboratorio: boolean;
+}
+
+interface Docente {
+  id: number;
+  cedula: string;
+  nombres: string;
+  titulo: string;
+  horas_contrato: number;
+  max_horas_docencia: number;
+}
+
+interface Espacio {
+  id: number;
+  codigo: string;
+  tipo: "AULA" | "LABORATORIO";
+  capacidad: number;
+}
+
+interface Franja {
+  id: number;
+  jornada: string;
+  dia_semana: number;
+  hora_inicio: string;
+  hora_fin: string;
+}
+
+interface BloqueHorario {
+  id: number;
+  periodo_id: number;
+  asignacion_id: number;
+  carrera_codigo: string;
+  nivel: number;
+  paralelo_id: number;
+  paralelo_codigo: string;
+  jornada: string;
+  asignatura_codigo: string;
+  asignatura_nombre: string;
+  requiere_laboratorio: boolean;
+  docente_id: number;
+  docente_nombre: string;
+  espacio_id: number | null;
+  espacio_codigo: string;
+  espacio_tipo: string;
+  franja_id: number;
+  dia_semana: number;
+  hora_inicio: string;
+  hora_fin: string;
+  fijado_manualmente: boolean;
+}
 
 const DIAS = [
   { id: 1, nombre: "Lunes" },
@@ -31,125 +124,104 @@ const DIAS = [
   { id: 5, nombre: "Viernes" },
 ];
 
-interface Usuario {
-  id: number;
-  nombres: string;
-  correo: string;
-  rol: "ADMIN" | "COORDINADOR" | "DOCENTE";
-  carrera_id: number | null;
-}
+const HORAS_LISTA = [
+  { ini: "07:00", fin: "09:00", jornada: "MATUTINA" },
+  { ini: "09:00", fin: "11:00", jornada: "MATUTINA" },
+  { ini: "11:00", fin: "13:00", jornada: "MATUTINA" },
+  { ini: "13:00", fin: "15:00", jornada: "VESPERTINA" },
+  { ini: "15:00", fin: "17:00", jornada: "VESPERTINA" },
+  { ini: "17:00", fin: "19:00", jornada: "VESPERTINA" },
+];
 
 export default function SighaApp() {
-  const [usuario, setUsuario] = useState<Usuario | null>(null);
-  const [correo, setCorreo] = useState("coord.ti@uleam.edu.ec");
-  const [password, setPassword] = useState("coord123");
-  const [errorLogin, setErrorLogin] = useState("");
+  const [usuario, setUsuario] = useState<UsuarioSesion | null>(null);
+  const [correoLogin, setCorreoLogin] = useState("coord.ti@uleam.edu.ec");
+  const [passLogin, setPassLogin] = useState("coord123");
 
-  const [tabPrincipal, setTabPrincipal] = useState<"HORARIOS" | "PARAMETRIZACION">("HORARIOS");
+  const [pestana, setPestana] = useState<"tablero" | "disponibilidad" | "parametrizacion" | "admin">("tablero");
   const [periodoId, setPeriodoId] = useState<number>(1);
-  const [catalogo, setCatalogo] = useState<any>(null);
-  const [horarios, setHorarios] = useState<any[]>([]);
-  const [cargando, setCargando] = useState(false);
-  const [alerta, setAlerta] = useState<{ tipo: "ok" | "error"; texto: string } | null>(null);
-
-  const [vistaFiltro, setVistaFiltro] = useState<"PARALELO" | "DOCENTE" | "ESPACIO">("PARALELO");
-  const [idSeleccionado, setIdSeleccionado] = useState<number>(1);
   const [nivelGenerar, setNivelGenerar] = useState<string>("TODOS");
 
+  // Catálogos
+  const [periodos, setPeriodos] = useState<Periodo[]>([]);
+  const [carreras, setCarreras] = useState<Carrera[]>([]);
+  const [coordinadores, setCoordinadores] = useState<any[]>([]);
+  const [paralelos, setParalelos] = useState<Paralelo[]>([]);
+  const [asignaturas, setAsignaturas] = useState<Asignatura[]>([]);
+  const [docentes, setDocentes] = useState<Docente[]>([]);
+  const [espacios, setEspacios] = useState<Espacio[]>([]);
+  const [franjas, setFranjas] = useState<Franja[]>([]);
+  const [asignaciones, setAsignaciones] = useState<any[]>([]);
+  const [indisponibilidades, setIndisponibilidades] = useState<{ docente_id: number; franja_id: number; motivo: string }[]>([]);
+  const [bloques, setBloques] = useState<BloqueHorario[]>([]);
+
+  // Filtros de vista
+  const [vistaFiltro, setVistaFiltro] = useState<"paralelo" | "docente" | "espacio">("paralelo");
+  const [paraleloSeleccionado, setParaleloSeleccionado] = useState<number>(1);
+  const [docenteSeleccionado, setDocenteSeleccionado] = useState<number>(3);
+  const [espacioSeleccionado, setEspacioSeleccionado] = useState<number>(1);
+  const [docenteDispId, setDocenteDispId] = useState<number>(3);
+
+  // Estados UI
+  const [cargando, setCargando] = useState(false);
+  const [mensajeOk, setMensajeOk] = useState<string | null>(null);
+  const [mensajeError, setMensajeError] = useState<string | null>(null);
   const [modalManual, setModalManual] = useState(false);
-  const [formManual, setFormManual] = useState({
-    asignacion_id: 1,
-    franja_id: 1,
-    espacio_id: 1,
-  });
+  const [bloqueArrastrado, setBloqueArrastrado] = useState<BloqueHorario | null>(null);
 
-  // Formularios de Parametrización
-  const [nuevoDocente, setNuevoDocente] = useState({
-    cedula: "",
-    nombres: "",
-    correo: "",
-    titulo: "Ing.",
-    max_horas_docencia: 20,
-  });
-  const [nuevoEspacio, setNuevoEspacio] = useState({
-    codigo: "",
-    tipo: "LABORATORIO",
-    capacidad: 35,
-  });
-  const [nuevoParalelo, setNuevoParalelo] = useState({
-    nivel: 2,
-    codigo: "A",
-    jornada: "MATUTINA",
-    num_estudiantes: 30,
-  });
-  const [nuevaAsignatura, setNuevaAsignatura] = useState({
-    nivel: 2,
-    codigo: "",
-    nombre: "",
-    horas_semanales: 4,
-    requiere_laboratorio: true,
-  });
-  const [nuevaCarga, setNuevaCarga] = useState({
-    paralelo_id: 1,
-    asignatura_id: 1,
-    docente_id: 3,
-  });
+  // Formularios
+  const [formManual, setFormManual] = useState({ asignacion_id: 1, franja_id: 1, espacio_id: 1 });
+  const [formDoc, setFormDoc] = useState({ cedula: "", nombres: "", correo: "", titulo: "Mgtr.", max_horas_docencia: 20 });
+  const [formEsp, setFormEsp] = useState({ codigo: "", tipo: "LABORATORIO", capacidad: 35 });
+  const [formPar, setFormPar] = useState({ nivel: 1, codigo: "C", jornada: "MATUTINA", num_estudiantes: 30, carrera_id: 1 });
+  const [formAsig, setFormAsig] = useState({ nivel: 1, codigo: "", nombre: "", horas_semanales: 4, requiere_laboratorio: true, carrera_id: 1 });
+  const [formCarga, setFormCarga] = useState({ paralelo_id: 1, asignatura_id: 1, docente_id: 3 });
+  const [formCarrera, setFormCarrera] = useState({ codigo: "", nombre: "" });
+  const [formCoord, setFormCoord] = useState({ cedula: "", nombres: "", correo: "", carreras_ids: [1] as number[] });
 
-  const iniciarSesion = async (emailParam?: string, passParam?: string) => {
-    setErrorLogin("");
-    try {
-      const res = await fetch(`${API_URL}/login`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          correo: emailParam || correo,
-          password: passParam || password,
-        }),
-      });
-      if (!res.ok) {
-        const err = await res.json();
-        throw new Error(err.detail || "Error al iniciar sesión");
-      }
-      const data: Usuario = await res.json();
-      setUsuario(data);
-      setTabPrincipal("HORARIOS");
-      if (data.rol === "DOCENTE") {
-        setVistaFiltro("DOCENTE");
-        setIdSeleccionado(data.id);
-      } else {
-        setVistaFiltro("PARALELO");
-        setIdSeleccionado(1);
-      }
-    } catch (e: any) {
-      setErrorLogin(e.message);
-    }
+  const limpiarAlertas = () => {
+    setMensajeOk(null);
+    setMensajeError(null);
   };
 
-  const cargarDatos = async (pId: number) => {
+  const cargarDatos = async (pid: number) => {
     try {
       const [resCat, resHor] = await Promise.all([
-        fetch(`${API_URL}/catalogo/${pId}`),
-        fetch(`${API_URL}/horarios/${pId}`),
+        fetch(`${API_URL}/catalogo/${pid}`),
+        fetch(`${API_URL}/horarios/${pid}`),
       ]);
-      const catData = await resCat.json();
-      const horData = await resHor.json();
-      setCatalogo(catData);
-      setHorarios(horData);
-      if (catData.asignaciones?.length > 0) {
-        setFormManual((prev) => ({
-          ...prev,
-          asignacion_id: catData.asignaciones[0].id,
-        }));
+      const cat = await resCat.json();
+      const hor = await resHor.json();
+
+      setPeriodos(cat.periodos || []);
+      setCarreras(cat.carreras || []);
+      setCoordinadores(cat.coordinadores || []);
+      setParalelos(cat.paralelos || []);
+      setAsignaturas(cat.asignaturas || []);
+      setDocentes(cat.docentes || []);
+      setEspacios(cat.espacios || []);
+      setFranjas(cat.franjas || []);
+      setAsignaciones(cat.asignaciones || []);
+      setIndisponibilidades(cat.indisponibilidades || []);
+      setBloques(Array.isArray(hor) ? hor : []);
+
+      if (cat.paralelos?.length && !cat.paralelos.some((p: Paralelo) => p.id === paraleloSeleccionado)) {
+        setParaleloSeleccionado(cat.paralelos[0].id);
       }
-      if (catData.paralelos?.length > 0 && catData.asignaturas?.length > 0 && catData.docentes?.length > 0) {
-        setNuevaCarga({
-          paralelo_id: catData.paralelos[0].id,
-          asignatura_id: catData.asignaturas[0].id,
-          docente_id: catData.docentes[0].id,
-        });
+      if (cat.docentes?.length && !cat.docentes.some((d: Docente) => d.id === docenteDispId)) {
+        setDocenteDispId(cat.docentes[0].id);
       }
-    } catch (err) {
-      console.error("Error cargando datos:", err);
+      if (cat.asignaciones?.length) {
+        setFormManual((prev) => ({ ...prev, asignacion_id: cat.asignaciones[0].id }));
+      }
+      if (cat.franjas?.length) {
+        setFormManual((prev) => ({ ...prev, franja_id: cat.franjas[0].id }));
+      }
+      if (cat.espacios?.length) {
+        setFormManual((prev) => ({ ...prev, espacio_id: cat.espacios[0].id }));
+      }
+    } catch {
+      setMensajeError("No se pudo conectar con el servidor Backend (verifica que uvicorn esté corriendo en el puerto 8000).");
     }
   };
 
@@ -159,49 +231,37 @@ export default function SighaApp() {
     }
   }, [usuario, periodoId]);
 
-  const enviarRegistro = async (endpoint: string, payload: any, resetFn?: () => void) => {
-    setAlerta(null);
+  const iniciarSesion = async (correoParam?: string, passParam?: string) => {
+    limpiarAlertas();
     try {
-      const res = await fetch(`${API_URL}/${endpoint}`, {
+      const res = await fetch(`${API_URL}/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          correo: correoParam || correoLogin,
+          password: passParam || passLogin,
+        }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || "Error al guardar.");
-      setAlerta({ tipo: "ok", texto: data.mensaje });
-      if (resetFn) resetFn();
-      await cargarDatos(periodoId);
+      if (!res.ok) throw new Error(data.detail || "Error al iniciar sesión");
+      setUsuario(data);
+      if (data.rol === "DOCENTE") {
+        setVistaFiltro("docente");
+        setDocenteSeleccionado(data.id);
+        setPestana("tablero");
+      } else if (data.rol === "ADMIN") {
+        setPestana("admin");
+      } else {
+        setPestana("tablero");
+      }
     } catch (e: any) {
-      setAlerta({ tipo: "error", texto: e.message });
+      setMensajeError(e.message);
     }
   };
 
-  const handleSubirExcel = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setAlerta(null);
-    const formData = new FormData();
-    formData.append("archivo", file);
-    try {
-      const res = await fetch(`${API_URL}/excel/importar/${periodoId}`, {
-        method: "POST",
-        body: formData,
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || "Error importando Excel.");
-      setAlerta({ tipo: "ok", texto: data.mensaje });
-      await cargarDatos(periodoId);
-    } catch (err: any) {
-      setAlerta({ tipo: "error", texto: err.message });
-    } finally {
-      e.target.value = "";
-    }
-  };
-
-  const handleGenerarAutomatico = async () => {
+  const ejecutarGeneracion = async () => {
+    limpiarAlertas();
     setCargando(true);
-    setAlerta(null);
     try {
       const res = await fetch(`${API_URL}/horarios/generar`, {
         method: "POST",
@@ -212,19 +272,19 @@ export default function SighaApp() {
         }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || "No se pudo generar el horario.");
-      setAlerta({ tipo: "ok", texto: data.mensaje });
+      if (!res.ok) throw new Error(data.detail || "Error en generación automática");
+      setMensajeOk(data.mensaje);
       await cargarDatos(periodoId);
     } catch (e: any) {
-      setAlerta({ tipo: "error", texto: e.message });
+      setMensajeError(e.message);
     } finally {
       setCargando(false);
     }
   };
 
-  const handleAsignarManual = async (e: React.FormEvent) => {
+  const guardarBloqueManual = async (e: React.FormEvent) => {
     e.preventDefault();
-    setAlerta(null);
+    limpiarAlertas();
     try {
       const res = await fetch(`${API_URL}/horarios/manual`, {
         method: "POST",
@@ -238,101 +298,215 @@ export default function SighaApp() {
         }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || "Conflicto detectado.");
-      setAlerta({ tipo: "ok", texto: data.mensaje });
+      if (!res.ok) throw new Error(data.detail || "Conflicto de horario detectado");
+      setMensajeOk(data.mensaje);
       setModalManual(false);
       await cargarDatos(periodoId);
     } catch (e: any) {
-      setAlerta({ tipo: "error", texto: e.message });
+      setMensajeError(e.message);
     }
   };
 
-  const handleEliminarBloque = async (bloqueId: number) => {
+  const moverBloquePorDrop = async (diaDestino: number, horaIniDestino: string) => {
+    if (!bloqueArrastrado || usuario?.rol === "DOCENTE") return;
+    const franjaDestino = franjas.find(
+      (f) => f.dia_semana === diaDestino && f.hora_inicio === horaIniDestino
+    );
+    if (!franjaDestino || franjaDestino.id === bloqueArrastrado.franja_id) {
+      setBloqueArrastrado(null);
+      return;
+    }
+
+    limpiarAlertas();
     try {
-      await fetch(`${API_URL}/horarios/${bloqueId}`, { method: "DELETE" });
+      const res = await fetch(`${API_URL}/horarios/${bloqueArrastrado.id}/mover`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          nueva_franja_id: franjaDestino.id,
+          nuevo_espacio_id: bloqueArrastrado.espacio_id,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Movimiento rechazado por reglas de negocio");
+      setMensajeOk(data.mensaje);
       await cargarDatos(periodoId);
-    } catch (e) {
-      console.error(e);
+    } catch (e: any) {
+      setMensajeError(e.message);
+    } finally {
+      setBloqueArrastrado(null);
     }
   };
 
+  const alternarCandado = async (id: number) => {
+    limpiarAlertas();
+    try {
+      const res = await fetch(`${API_URL}/horarios/${id}/candado`, { method: "PATCH" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail);
+      setMensajeOk(data.mensaje);
+      await cargarDatos(periodoId);
+    } catch (e: any) {
+      setMensajeError(e.message);
+    }
+  };
+
+  const eliminarBloque = async (id: number) => {
+    limpiarAlertas();
+    try {
+      const res = await fetch(`${API_URL}/horarios/${id}`, { method: "DELETE" });
+      if (!res.ok) throw new Error("No se pudo eliminar el bloque");
+      setMensajeOk("Bloque eliminado correctamente.");
+      await cargarDatos(periodoId);
+    } catch (e: any) {
+      setMensajeError(e.message);
+    }
+  };
+
+  const toggleDisponibilidadDocente = async (franjaId: number) => {
+    limpiarAlertas();
+    try {
+      const res = await fetch(`${API_URL}/docentes/disponibilidad/toggle`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          periodo_id: periodoId,
+          docente_id: docenteDispId,
+          franja_id: franjaId,
+          motivo: "Bloqueado por Coordinación / Gestión",
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail);
+      setMensajeOk(data.mensaje);
+      await cargarDatos(periodoId);
+    } catch (e: any) {
+      setMensajeError(e.message);
+    }
+  };
+
+  const enviarFormulario = async (endpoint: string, payload: object, resetFn?: () => void) => {
+    limpiarAlertas();
+    try {
+      const res = await fetch(`${API_URL}${endpoint}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Error al guardar registro");
+      setMensajeOk(data.mensaje);
+      if (resetFn) resetFn();
+      await cargarDatos(periodoId);
+    } catch (e: any) {
+      setMensajeError(e.message);
+    }
+  };
+
+  const cambiarEstadoPeriodo = async (pid: number, nuevoEstado: string) => {
+    limpiarAlertas();
+    try {
+      const res = await fetch(`${API_URL}/admin/periodos/${pid}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ estado: nuevoEstado }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail);
+      setMensajeOk(data.mensaje);
+      await cargarDatos(periodoId);
+    } catch (e: any) {
+      setMensajeError(e.message);
+    }
+  };
+
+  const subirExcel = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    limpiarAlertas();
+    const formData = new FormData();
+    formData.append("archivo", file);
+    try {
+      const res = await fetch(`${API_URL}/excel/importar/${periodoId}`, {
+        method: "POST",
+        body: formData,
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Error importando Excel");
+      setMensajeOk(data.mensaje);
+      await cargarDatos(periodoId);
+    } catch (err: any) {
+      setMensajeError(err.message);
+    }
+  };
+
+  // --- PANTALLA DE LOGIN ---
   if (!usuario) {
     return (
       <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4">
         <div className="max-w-md w-full bg-slate-900 border border-slate-800 rounded-2xl p-8 shadow-2xl">
           <div className="flex items-center gap-3 mb-6">
-            <div className="bg-blue-600 p-3 rounded-xl">
-              <Calendar className="w-7 h-7 text-white" />
+            <div className="p-3 bg-indigo-600 rounded-xl text-white">
+              <Calendar className="w-7 h-7" />
             </div>
             <div>
-              <h1 className="text-2xl font-bold text-white tracking-tight">SIGHA</h1>
-              <p className="text-xs text-slate-400">
-                Sistema Inteligente de Gestión de Horarios Académicos
-              </p>
+              <h1 className="text-2xl font-bold text-white tracking-tight">SIGHA Cloud</h1>
+              <p className="text-xs text-slate-400">Gestión Inteligente de Horarios — ULEAM</p>
             </div>
           </div>
 
-          {errorLogin && (
-            <div className="mb-4 p-3 rounded-lg bg-red-950/60 border border-red-800 text-red-300 text-sm">
-              {errorLogin}
+          {mensajeError && (
+            <div className="mb-4 p-3 rounded-lg bg-red-950/70 border border-red-700 text-red-200 text-sm flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{mensajeError}</span>
             </div>
           )}
 
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              iniciarSesion();
-            }}
-            className="space-y-4"
-          >
+          <div className="space-y-4">
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1">
-                Correo Institucional
-              </label>
+              <label className="block text-xs font-semibold text-slate-300 uppercase mb-1">Correo Institucional</label>
               <input
                 type="email"
-                value={correo}
-                onChange={(e) => setCorreo(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-lg bg-slate-800 border border-slate-700 text-white text-sm focus:outline-none focus:border-blue-500"
+                value={correoLogin}
+                onChange={(e) => setCorreoLogin(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-lg bg-slate-800 border border-slate-700 text-white text-sm focus:outline-none focus:border-indigo-500"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1">Contraseña</label>
+              <label className="block text-xs font-semibold text-slate-300 uppercase mb-1">Contraseña</label>
               <input
                 type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-lg bg-slate-800 border border-slate-700 text-white text-sm focus:outline-none focus:border-blue-500"
+                value={passLogin}
+                onChange={(e) => setPassLogin(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-lg bg-slate-800 border border-slate-700 text-white text-sm focus:outline-none focus:border-indigo-500"
               />
             </div>
             <button
-              type="submit"
-              className="w-full py-2.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold text-sm transition cursor-pointer"
+              onClick={() => iniciarSesion()}
+              className="w-full py-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-sm transition cursor-pointer"
             >
               Ingresar a la Plataforma
             </button>
-          </form>
+          </div>
 
           <div className="mt-6 pt-5 border-t border-slate-800">
-            <p className="text-xs text-slate-400 mb-3 text-center">
-              Acceso rápido por rol (Demo Universitaria):
-            </p>
+            <p className="text-xs text-slate-400 mb-2.5 font-medium">Acceso rápido de demostración por rol:</p>
             <div className="grid grid-cols-3 gap-2">
               <button
                 onClick={() => iniciarSesion("coord.ti@uleam.edu.ec", "coord123")}
-                className="py-2 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-blue-400 font-medium border border-slate-700 cursor-pointer"
+                className="py-2 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-indigo-300 font-medium border border-slate-700 cursor-pointer"
               >
                 Coordinador
               </button>
               <button
                 onClick={() => iniciarSesion("cmendoza@uleam.edu.ec", "doc123")}
-                className="py-2 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-emerald-400 font-medium border border-slate-700 cursor-pointer"
+                className="py-2 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-emerald-300 font-medium border border-slate-700 cursor-pointer"
               >
                 Docente
               </button>
               <button
                 onClick={() => iniciarSesion("admin@uleam.edu.ec", "admin123")}
-                className="py-2 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-purple-400 font-medium border border-slate-700 cursor-pointer"
+                className="py-2 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-purple-300 font-medium border border-slate-700 cursor-pointer"
               >
                 Admin
               </button>
@@ -343,705 +517,759 @@ export default function SighaApp() {
     );
   }
 
-  const periodoActual = catalogo?.periodos?.find((p: any) => p.id === periodoId);
-  const nivelesDisponibles: number[] = Array.from(
-    new Set<number>((catalogo?.paralelos || []).map((p: any) => Number(p.nivel)))
-  ).sort((a, b) => a - b);
+  const periodoActual = periodos.find((p) => p.id === periodoId);
+  const nivelesDisponibles = Array.from(new Set(paralelos.map((p) => p.nivel))).sort((a, b) => a - b);
 
-  const bloquesFiltrados = horarios.filter((b) => {
-    if (vistaFiltro === "PARALELO") return b.paralelo_id === idSeleccionado;
-    if (vistaFiltro === "DOCENTE") return b.docente_id === idSeleccionado;
-    if (vistaFiltro === "ESPACIO") return b.espacio_id === idSeleccionado;
+  const bloquesFiltrados = bloques.filter((b) => {
+    if (vistaFiltro === "paralelo") return b.paralelo_id === paraleloSeleccionado;
+    if (vistaFiltro === "docente") return b.docente_id === docenteSeleccionado;
+    if (vistaFiltro === "espacio") return b.espacio_id === espacioSeleccionado;
     return true;
   });
 
-  const docenteSeleccionadoObj = catalogo?.docentes?.find((d: any) => d.id === idSeleccionado);
-  const horasDocenteVista = vistaFiltro === "DOCENTE" ? bloquesFiltrados.length * 2 : 0;
+  const docenteActivoObj = docentes.find((d) => d.id === docenteSeleccionado);
+  const horasDocenteActivo = bloques
+    .filter((b) => b.docente_id === docenteSeleccionado)
+    .reduce((acc) => acc + 2, 0);
 
-  const paraleloObj = catalogo?.paralelos?.find((p: any) => p.id === idSeleccionado);
-  const jornadaMostrar =
-    vistaFiltro === "PARALELO" && paraleloObj ? paraleloObj.jornada : "TODAS";
-
-  const franjasFiltradas = (catalogo?.franjas || []).filter(
-    (f: any) => jornadaMostrar === "TODAS" || f.jornada === jornadaMostrar
-  );
-
-  const horasUnicas: string[] = Array.from(
-    new Set(franjasFiltradas.map((f: any) => `${f.hora_inicio} - ${f.hora_fin}`))
-  );
+  const paraleloActivoObj = paralelos.find((p) => p.id === paraleloSeleccionado);
+  const espacioActivoObj = espacios.find((e) => e.id === espacioSeleccionado);
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
-      <header className="bg-slate-900 text-white px-6 py-4 flex flex-wrap items-center justify-between gap-4 shadow print:hidden">
-        <div className="flex items-center gap-3">
-          <div className="bg-blue-600 p-2 rounded-lg">
-            <Calendar className="w-6 h-6 text-white" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="font-bold text-lg">SIGHA</h1>
-              <span className="text-xs px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/30">
-                Carrera TI
+    <div className="min-h-screen bg-slate-100 text-slate-900">
+      {/* BARRA SUPERIOR */}
+      <header className="bg-slate-950 text-white border-b border-slate-800 sticky top-0 z-30 no-print">
+        <div className="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="p-2 bg-indigo-600 rounded-lg">
+              <Calendar className="w-5 h-5" />
+            </div>
+            <div>
+              <span className="font-bold text-lg tracking-tight">SIGHA</span>
+              <span className="ml-2 text-xs px-2 py-0.5 rounded-full bg-slate-800 text-indigo-300 border border-slate-700">
+                {usuario.rol}
               </span>
+              <p className="text-xs text-slate-400">{usuario.nombres}</p>
             </div>
-            <p className="text-xs text-slate-400">
-              {usuario.nombres} • <span className="text-amber-400 font-semibold">{usuario.rol}</span>
-            </p>
-          </div>
-        </div>
-
-        {/* Navegación Principal */}
-        {usuario.rol !== "DOCENTE" && (
-          <div className="flex items-center gap-2 bg-slate-800 p-1 rounded-xl border border-slate-700">
-            <button
-              onClick={() => setTabPrincipal("HORARIOS")}
-              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
-                tabPrincipal === "HORARIOS"
-                  ? "bg-blue-600 text-white"
-                  : "text-slate-300 hover:text-white"
-              }`}
-            >
-              <Calendar className="w-4 h-4" />
-              Matriz de Horarios
-            </button>
-            <button
-              onClick={() => setTabPrincipal("PARAMETRIZACION")}
-              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
-                tabPrincipal === "PARAMETRIZACION"
-                  ? "bg-blue-600 text-white"
-                  : "text-slate-300 hover:text-white"
-              }`}
-            >
-              <Sliders className="w-4 h-4" />
-              Parametrización y Excel
-            </button>
-          </div>
-        )}
-
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-2 bg-slate-800 px-3 py-1.5 rounded-lg border border-slate-700">
-            <span className="text-xs text-slate-400">Periodo:</span>
-            <select
-              value={periodoId}
-              onChange={(e) => setPeriodoId(Number(e.target.value))}
-              className="bg-transparent text-sm font-semibold text-white focus:outline-none"
-            >
-              {(catalogo?.periodos || []).map((p: any) => (
-                <option key={p.id} value={p.id} className="bg-slate-900">
-                  {p.codigo} ({p.estado})
-                </option>
-              ))}
-            </select>
           </div>
 
-          <button
-            onClick={() => window.print()}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium border border-slate-700 cursor-pointer"
-          >
-            <Printer className="w-4 h-4" />
-            Exportar PDF
-          </button>
-
-          <button
-            onClick={() => setUsuario(null)}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-red-600/20 hover:bg-red-600/30 text-red-300 text-xs font-medium border border-red-500/30 cursor-pointer"
-          >
-            <LogOut className="w-4 h-4" />
-            Salir
-          </button>
-        </div>
-      </header>
-
-      <main className="max-w-7xl mx-auto p-6 space-y-6">
-        {alerta && (
-          <div
-            className={`p-4 rounded-xl border flex items-center justify-between ${
-              alerta.tipo === "ok"
-                ? "bg-emerald-50 border-emerald-300 text-emerald-900"
-                : "bg-red-50 border-red-300 text-red-900"
-            }`}
-          >
-            <div className="flex items-center gap-3">
-              {alerta.tipo === "ok" ? (
-                <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
-              ) : (
-                <AlertTriangle className="w-5 h-5 text-red-600 shrink-0" />
-              )}
-              <span className="text-sm font-medium">{alerta.texto}</span>
-            </div>
-            <button onClick={() => setAlerta(null)} className="text-xs underline cursor-pointer">
-              Cerrar
-            </button>
-          </div>
-        )}
-
-        {/* ==================== VISTA 1: TABLERO DE HORARIOS ==================== */}
-        {tabPrincipal === "HORARIOS" && (
-          <>
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 print:hidden">
-              <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs flex items-center gap-3">
-                <div className="p-2.5 bg-blue-50 text-blue-600 rounded-lg">
-                  <Users className="w-5 h-5" />
-                </div>
-                <div>
-                  <p className="text-xs text-slate-500">Paralelos Activos</p>
-                  <p className="text-xl font-bold">{catalogo?.paralelos?.length || 0}</p>
-                </div>
-              </div>
-              <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs flex items-center gap-3">
-                <div className="p-2.5 bg-emerald-50 text-emerald-600 rounded-lg">
-                  <BookOpen className="w-5 h-5" />
-                </div>
-                <div>
-                  <p className="text-xs text-slate-500">Bloques Agendados</p>
-                  <p className="text-xl font-bold">{horarios.length}</p>
-                </div>
-              </div>
-              <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs flex items-center gap-3">
-                <div className="p-2.5 bg-amber-50 text-amber-600 rounded-lg">
-                  <Building2 className="w-5 h-5" />
-                </div>
-                <div>
-                  <p className="text-xs text-slate-500">Aulas y Laboratorios</p>
-                  <p className="text-xl font-bold">{catalogo?.espacios?.length || 0}</p>
-                </div>
-              </div>
-              <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs flex items-center gap-3">
-                <div className="p-2.5 bg-purple-50 text-purple-600 rounded-lg">
-                  <Clock className="w-5 h-5" />
-                </div>
-                <div>
-                  <p className="text-xs text-slate-500">Estado Periodo</p>
-                  <p className="text-sm font-bold text-slate-800">{periodoActual?.estado}</p>
-                </div>
-              </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Selector de Periodo */}
+            <div className="flex items-center gap-2 bg-slate-900 px-3 py-1.5 rounded-lg border border-slate-800">
+              <span className="text-xs text-slate-400">Periodo:</span>
+              <select
+                value={periodoId}
+                onChange={(e) => setPeriodoId(Number(e.target.value))}
+                className="bg-transparent text-xs font-bold text-white focus:outline-none"
+              >
+                {periodos.map((p) => (
+                  <option key={p.id} value={p.id} className="bg-slate-900">
+                    {p.codigo} ({p.estado})
+                  </option>
+                ))}
+              </select>
             </div>
 
             {usuario.rol !== "DOCENTE" && (
-              <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-4 print:hidden">
-                <div>
-                  <h2 className="font-bold text-slate-800 flex items-center gap-2">
-                    <Sparkles className="w-5 h-5 text-blue-600" />
-                    Motor de Generación Automática (OR-Tools CP-SAT)
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    Construye horarios sin cruces respetando laboratorios, jornadas y tope de 20h docentes.
-                  </p>
+              <div className="flex bg-slate-900 p-1 rounded-lg border border-slate-800">
+                <button
+                  onClick={() => setPestana("tablero")}
+                  className={`px-3 py-1.5 rounded-md text-xs font-semibold transition cursor-pointer ${
+                    pestana === "tablero" ? "bg-indigo-600 text-white" : "text-slate-400 hover:text-white"
+                  }`}
+                >
+                  Tablero Horarios
+                </button>
+                <button
+                  onClick={() => setPestana("disponibilidad")}
+                  className={`px-3 py-1.5 rounded-md text-xs font-semibold transition cursor-pointer ${
+                    pestana === "disponibilidad" ? "bg-indigo-600 text-white" : "text-slate-400 hover:text-white"
+                  }`}
+                >
+                  Disponibilidad Docente
+                </button>
+                <button
+                  onClick={() => setPestana("parametrizacion")}
+                  className={`px-3 py-1.5 rounded-md text-xs font-semibold transition cursor-pointer ${
+                    pestana === "parametrizacion" ? "bg-indigo-600 text-white" : "text-slate-400 hover:text-white"
+                  }`}
+                >
+                  Parametrización y Excel
+                </button>
+                {usuario.rol === "ADMIN" && (
+                  <button
+                    onClick={() => setPestana("admin")}
+                    className={`px-3 py-1.5 rounded-md text-xs font-semibold transition cursor-pointer ${
+                      pestana === "admin" ? "bg-purple-600 text-white" : "text-purple-300 hover:text-white"
+                    }`}
+                  >
+                    Admin Multi-Carrera
+                  </button>
+                )}
+              </div>
+            )}
+
+            <a
+              href={`${API_URL}/excel/exportar/${periodoId}`}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-xs font-semibold text-white transition"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+              Excel (SICSE)
+            </a>
+
+            <button
+              onClick={() => window.print()}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium border border-slate-700 cursor-pointer"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              PDF Oficial
+            </button>
+
+            <button
+              onClick={() => setUsuario(null)}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-950/60 hover:bg-red-900 text-red-200 text-xs font-medium border border-red-800/60 cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              Salir
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="max-w-7xl mx-auto px-4 py-6">
+        {/* ENCABEZADO OFICIAL SOLO AL IMPRIMIR PDF */}
+        <div className="hidden print-only mb-6 border-b-2 border-slate-900 pb-4">
+          <div className="flex justify-between items-center">
+            <div>
+              <h1 className="text-lg font-bold uppercase">Universidad Laica Eloy Alfaro de Manabí (ULEAM)</h1>
+              <p className="text-xs font-semibold">Facultad de Ciencias de la Vida y Tecnologías — Reporte Oficial de Horarios (SIGHA)</p>
+            </div>
+            <div className="text-right text-xs">
+              <p><strong>Periodo Académico:</strong> {periodoActual?.codigo}</p>
+              <p>
+                <strong>Vista:</strong>{" "}
+                {vistaFiltro === "paralelo" && paraleloActivoObj
+                  ? `${paraleloActivoObj.carrera_codigo} - Nivel ${paraleloActivoObj.nivel} Paralelo ${paraleloActivoObj.codigo} (${paraleloActivoObj.jornada})`
+                  : vistaFiltro === "docente" && docenteActivoObj
+                  ? `${docenteActivoObj.nombres} (${horasDocenteActivo}h/${docenteActivoObj.max_horas_docencia}h)`
+                  : espacioActivoObj
+                  ? `${espacioActivoObj.codigo} (${espacioActivoObj.tipo})`
+                  : ""}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* ALERTAS */}
+        {mensajeOk && (
+          <div className="mb-4 p-3.5 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-900 text-sm flex items-center justify-between shadow-sm no-print">
+            <div className="flex items-center gap-2 font-medium">
+              <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+              <span>{mensajeOk}</span>
+            </div>
+            <button onClick={() => setMensajeOk(null)} className="text-xs underline cursor-pointer">Cerrar</button>
+          </div>
+        )}
+        {mensajeError && (
+          <div className="mb-4 p-3.5 rounded-xl bg-red-50 border border-red-300 text-red-900 text-sm flex items-center justify-between shadow-sm no-print">
+            <div className="flex items-center gap-2 font-medium">
+              <AlertCircle className="w-5 h-5 text-red-600 shrink-0" />
+              <span>{mensajeError}</span>
+            </div>
+            <button onClick={() => setMensajeError(null)} className="text-xs underline cursor-pointer">Cerrar</button>
+          </div>
+        )}
+
+        {/* ==================== PESTAÑA 1: TABLERO DE HORARIOS ==================== */}
+        {pestana === "tablero" && (
+          <div className="space-y-5">
+            {usuario.rol !== "DOCENTE" && (
+              <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-4 no-print">
+                <div className="flex items-center gap-3">
+                  <div className="p-2.5 bg-indigo-50 text-indigo-600 rounded-xl">
+                    <Sparkles className="w-6 h-6" />
+                  </div>
+                  <div>
+                    <h2 className="font-bold text-slate-900 text-sm">Motor Híbrido (OR-Tools CP-SAT + Drag & Drop + Candados)</h2>
+                    <p className="text-xs text-slate-500">
+                      Arrastra bloques entre celdas para reubicarlos o usa el candado para fijarlos antes de autogenerar.
+                    </p>
+                  </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-3">
+                <div className="flex flex-wrap items-center gap-2">
                   <select
                     value={nivelGenerar}
                     onChange={(e) => setNivelGenerar(e.target.value)}
-                    className="px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white"
+                    className="px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold bg-slate-50"
                   >
-                    <option value="TODOS">Toda la Carrera (Todos los niveles)</option>
-                    {nivelesDisponibles.map((niv) => (
-                      <option key={niv} value={String(niv)}>
-                        Solo Nivel {niv} (Respeta otros niveles)
+                    <option value="TODOS">Toda la Carrera (Niveles 1..N)</option>
+                    {nivelesDisponibles.map((n) => (
+                      <option key={n} value={n}>
+                        Solo Nivel {n} (Respeta otros niveles)
                       </option>
                     ))}
                   </select>
 
                   <button
-                    onClick={handleGenerarAutomatico}
+                    onClick={ejecutarGeneracion}
                     disabled={cargando}
-                    className="flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-xs transition cursor-pointer disabled:opacity-50"
+                    className="flex items-center gap-2 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold shadow-sm transition cursor-pointer"
                   >
                     <Sparkles className="w-4 h-4" />
-                    {cargando ? "Optimizando..." : "Generar Horarios"}
+                    {cargando ? "Calculando..." : "Generar Horarios"}
                   </button>
 
                   <button
                     onClick={() => setModalManual(true)}
-                    className="flex items-center gap-2 px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold cursor-pointer"
+                    className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition cursor-pointer"
                   >
-                    <PlusCircle className="w-4 h-4" />
+                    <Plus className="w-4 h-4" />
                     Asignación Manual
                   </button>
                 </div>
               </div>
             )}
 
-            <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-4 print:hidden">
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-semibold uppercase text-slate-400">Ver horario por:</span>
-                  {(["PARALELO", "DOCENTE", "ESPACIO"] as const).map((modo) => (
+            {/* FILTROS CRUZADOS */}
+            <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-4 no-print">
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-bold text-slate-500 uppercase">Ver horario por:</span>
+                {usuario.rol !== "DOCENTE" && (
+                  <>
                     <button
-                      key={modo}
-                      onClick={() => {
-                        setVistaFiltro(modo);
-                        if (modo === "PARALELO" && catalogo?.paralelos?.[0])
-                          setIdSeleccionado(catalogo.paralelos[0].id);
-                        if (modo === "DOCENTE" && catalogo?.docentes?.[0])
-                          setIdSeleccionado(catalogo.docentes[0].id);
-                        if (modo === "ESPACIO" && catalogo?.espacios?.[0])
-                          setIdSeleccionado(catalogo.espacios[0].id);
-                      }}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
-                        vistaFiltro === modo
-                          ? "bg-blue-600 text-white"
-                          : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                      onClick={() => setVistaFiltro("paralelo")}
+                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                        vistaFiltro === "paralelo" ? "bg-indigo-100 text-indigo-800 border border-indigo-300" : "bg-slate-100 text-slate-600"
                       }`}
                     >
-                      {modo === "PARALELO"
-                        ? "Paralelo / Nivel"
-                        : modo === "DOCENTE"
-                        ? "Perfil Docente"
-                        : "Aula / Laboratorio"}
+                      <Layers className="w-3.5 h-3.5" /> Paralelo
                     </button>
-                  ))}
-                </div>
-
-                <div className="flex items-center gap-3">
-                  {vistaFiltro === "PARALELO" && (
-                    <select
-                      value={idSeleccionado}
-                      onChange={(e) => setIdSeleccionado(Number(e.target.value))}
-                      className="px-3 py-1.5 rounded-lg border border-slate-300 text-sm font-medium"
+                    <button
+                      onClick={() => setVistaFiltro("docente")}
+                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                        vistaFiltro === "docente" ? "bg-indigo-100 text-indigo-800 border border-indigo-300" : "bg-slate-100 text-slate-600"
+                      }`}
                     >
-                      {(catalogo?.paralelos || []).map((p: any) => (
-                        <option key={p.id} value={p.id}>
-                          Nivel {p.nivel} - Paralelo {p.codigo} ({p.jornada})
-                        </option>
-                      ))}
-                    </select>
-                  )}
-
-                  {vistaFiltro === "DOCENTE" && (
-                    <div className="flex items-center gap-3">
-                      <select
-                        value={idSeleccionado}
-                        onChange={(e) => setIdSeleccionado(Number(e.target.value))}
-                        className="px-3 py-1.5 rounded-lg border border-slate-300 text-sm font-medium"
-                      >
-                        {(catalogo?.docentes || []).map((d: any) => (
-                          <option key={d.id} value={d.id}>
-                            {d.nombres} (Tope: {d.max_horas_docencia}h)
-                          </option>
-                        ))}
-                      </select>
-                      <span className="text-xs px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 font-semibold">
-                        Carga asignada: {horasDocenteVista}h / {docenteSeleccionadoObj?.max_horas_docencia || 20}h
-                      </span>
-                    </div>
-                  )}
-
-                  {vistaFiltro === "ESPACIO" && (
-                    <select
-                      value={idSeleccionado}
-                      onChange={(e) => setIdSeleccionado(Number(e.target.value))}
-                      className="px-3 py-1.5 rounded-lg border border-slate-300 text-sm font-medium"
+                      <Users className="w-3.5 h-3.5" /> Perfil Docente
+                    </button>
+                    <button
+                      onClick={() => setVistaFiltro("espacio")}
+                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                        vistaFiltro === "espacio" ? "bg-indigo-100 text-indigo-800 border border-indigo-300" : "bg-slate-100 text-slate-600"
+                      }`}
                     >
-                      {(catalogo?.espacios || []).map((e: any) => (
-                        <option key={e.id} value={e.id}>
-                          {e.codigo} ({e.tipo} • Cap: {e.capacidad})
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                </div>
+                      <Building2 className="w-3.5 h-3.5" /> Aula / Laboratorio
+                    </button>
+                  </>
+                )}
               </div>
 
-              <div className="overflow-x-auto">
-                <table className="w-full border-collapse text-sm">
-                  <thead>
-                    <tr className="bg-slate-900 text-white">
-                      <th className="p-3 text-left text-xs font-semibold w-32 border border-slate-700">
-                        Franja Horaria
-                      </th>
-                      {DIAS.map((d) => (
-                        <th
-                          key={d.id}
-                          className="p-3 text-center text-xs font-semibold border border-slate-700"
-                        >
-                          {d.nombre}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {horasUnicas.map((rangoHora) => (
-                      <tr key={rangoHora} className="border-b border-slate-200">
-                        <td className="p-3 font-semibold text-xs text-slate-600 bg-slate-50 border border-slate-200">
-                          {rangoHora}
-                        </td>
-                        {DIAS.map((dia) => {
-                          const bloque = bloquesFiltrados.find(
-                            (b) =>
-                              b.dia_semana === dia.id &&
-                              `${b.hora_inicio} - ${b.hora_fin}` === rangoHora
-                          );
-                          return (
-                            <td
-                              key={dia.id}
-                              className="p-2 border border-slate-200 align-top h-28 w-44 bg-white"
-                            >
-                              {bloque ? (
-                                <div
-                                  className={`h-full p-2.5 rounded-lg border flex flex-col justify-between ${
-                                    bloque.requiere_laboratorio
-                                      ? "bg-blue-50/90 border-blue-300"
-                                      : "bg-emerald-50/90 border-emerald-300"
-                                  }`}
-                                >
-                                  <div>
-                                    <div className="flex items-start justify-between gap-1">
-                                      <span className="text-[11px] font-bold uppercase text-slate-500">
-                                        {bloque.asignatura_codigo} • N{bloque.nivel}-{bloque.paralelo_codigo}
-                                      </span>
-                                      {bloque.fijado_manualmente && (
-                                        <span title="Fijado manualmente">
-                                          <Lock className="w-3.5 h-3.5 text-amber-600" />
-                                        </span>
-                                      )}
-                                    </div>
-                                    <p className="font-bold text-xs text-slate-900 mt-0.5 leading-snug">
-                                      {bloque.asignatura_nombre}
-                                    </p>
-                                    <p className="text-[11px] text-slate-600 mt-1">
-                                      {bloque.docente_nombre}
-                                    </p>
-                                  </div>
+              <div className="flex items-center gap-3">
+                {vistaFiltro === "paralelo" && (
+                  <select
+                    value={paraleloSeleccionado}
+                    onChange={(e) => setParaleloSeleccionado(Number(e.target.value))}
+                    className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-bold bg-white"
+                  >
+                    {paralelos.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        [{p.carrera_codigo}] Nivel {p.nivel} - Paralelo {p.codigo} ({p.jornada} · {p.num_estudiantes} est.)
+                      </option>
+                    ))}
+                  </select>
+                )}
 
-                                  <div className="flex items-center justify-between mt-2 pt-1.5 border-t border-slate-200/70">
-                                    <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded bg-white text-slate-700 border border-slate-200">
-                                      {bloque.espacio_codigo}
-                                    </span>
+                {vistaFiltro === "docente" && (
+                  <div className="flex items-center gap-3">
+                    <select
+                      value={docenteSeleccionado}
+                      disabled={usuario.rol === "DOCENTE"}
+                      onChange={(e) => setDocenteSeleccionado(Number(e.target.value))}
+                      className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-bold bg-white"
+                    >
+                      {docentes.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.nombres} (Tope docencia: {d.max_horas_docencia}h / Contrato: {d.horas_contrato}h)
+                        </option>
+                      ))}
+                    </select>
+                    {docenteActivoObj && (
+                      <span
+                        className={`text-xs px-2.5 py-1 rounded-full font-bold ${
+                          horasDocenteActivo > docenteActivoObj.max_horas_docencia
+                            ? "bg-red-100 text-red-700"
+                            : "bg-emerald-100 text-emerald-800"
+                        }`}
+                      >
+                        Carga: {horasDocenteActivo}h / {docenteActivoObj.max_horas_docencia}h
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {vistaFiltro === "espacio" && (
+                  <select
+                    value={espacioSeleccionado}
+                    onChange={(e) => setEspacioSeleccionado(Number(e.target.value))}
+                    className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-bold bg-white"
+                  >
+                    {espacios.map((e) => (
+                      <option key={e.id} value={e.id}>
+                        {e.codigo} — {e.tipo} (Aforo: {e.capacidad} est.)
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            </div>
+
+            {/* MATRIZ SEMANAL CON DRAG & DROP */}
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-x-auto">
+              <table className="w-full border-collapse min-w-[880px]">
+                <thead>
+                  <tr className="bg-slate-900 text-white text-xs uppercase">
+                    <th className="p-3 text-left w-32 border-r border-slate-800">Franja</th>
+                    {DIAS.map((d) => (
+                      <th key={d.id} className="p-3 text-center border-r border-slate-800 last:border-r-0">
+                        {d.nombre}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200 text-xs">
+                  {HORAS_LISTA.map((h) => (
+                    <tr key={h.ini} className="hover:bg-slate-50/60">
+                      <td className="p-3 font-bold text-slate-700 bg-slate-50 border-r border-slate-200">
+                        <div>{h.ini} - {h.fin}</div>
+                        <span className="text-[10px] font-medium text-slate-400">{h.jornada}</span>
+                      </td>
+                      {DIAS.map((d) => {
+                        const celdaBloques = bloquesFiltrados.filter(
+                          (b) => b.dia_semana === d.id && b.hora_inicio === h.ini
+                        );
+                        return (
+                          <td
+                            key={d.id}
+                            onDragOver={(e) => e.preventDefault()}
+                            onDrop={() => moverBloquePorDrop(d.id, h.ini)}
+                            className="p-2 align-top border-r border-slate-200 last:border-r-0 h-28 w-1/5 transition-colors hover:bg-indigo-50/40"
+                          >
+                            {celdaBloques.map((b) => (
+                              <div
+                                key={b.id}
+                                draggable={usuario.rol !== "DOCENTE"}
+                                onDragStart={() => setBloqueArrastrado(b)}
+                                className={`p-2.5 rounded-xl border shadow-xs mb-1.5 transition ${
+                                  b.requiere_laboratorio
+                                    ? "bg-indigo-50/90 border-indigo-200 text-indigo-950"
+                                    : "bg-emerald-50/90 border-emerald-200 text-emerald-950"
+                                } ${usuario.rol !== "DOCENTE" ? "cursor-grab active:cursor-grabbing" : ""}`}
+                              >
+                                <div className="flex items-start justify-between gap-1">
+                                  <div className="flex items-center gap-1">
                                     {usuario.rol !== "DOCENTE" && (
+                                      <GripVertical className="w-3 h-3 text-slate-400 shrink-0 no-print" />
+                                    )}
+                                    <span className="font-extrabold text-[11px] leading-tight">
+                                      {b.asignatura_codigo} · {b.asignatura_nombre}
+                                    </span>
+                                  </div>
+                                  {usuario.rol !== "DOCENTE" && (
+                                    <div className="flex items-center gap-1 shrink-0 no-print">
                                       <button
-                                        onClick={() => handleEliminarBloque(bloque.id)}
-                                        className="text-slate-400 hover:text-red-600 print:hidden cursor-pointer"
+                                        onClick={() => alternarCandado(b.id)}
+                                        title={b.fijado_manualmente ? "Bloque fijado (clic para soltar)" : "Clic para fijar con candado"}
+                                        className="p-0.5 rounded hover:bg-white/70 cursor-pointer"
+                                      >
+                                        {b.fijado_manualmente ? (
+                                          <Lock className="w-3.5 h-3.5 text-amber-600" />
+                                        ) : (
+                                          <Unlock className="w-3.5 h-3.5 text-slate-400" />
+                                        )}
+                                      </button>
+                                      <button
+                                        onClick={() => eliminarBloque(b.id)}
                                         title="Eliminar bloque"
+                                        className="text-slate-400 hover:text-red-600 cursor-pointer"
                                       >
                                         <Trash2 className="w-3.5 h-3.5" />
                                       </button>
-                                    )}
-                                  </div>
+                                    </div>
+                                  )}
                                 </div>
-                              ) : (
-                                <div className="h-full flex items-center justify-center text-[11px] text-slate-300">
-                                  Libre
+                                <p className="text-[11px] mt-1 font-medium opacity-85">{b.docente_nombre}</p>
+                                <div className="mt-1.5 flex items-center justify-between text-[10px] font-bold">
+                                  <span className="px-1.5 py-0.5 rounded bg-white/80 border border-black/10">
+                                    {b.espacio_codigo}
+                                  </span>
+                                  <span>
+                                    [{b.carrera_codigo}] N{b.nivel}-{b.paralelo_codigo}
+                                  </span>
                                 </div>
-                              )}
-                            </td>
-                          );
-                        })}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                              </div>
+                            ))}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {/* FIRMAS OFICIALES SOLO AL IMPRIMIR PDF */}
+            <div className="hidden print-only mt-14 pt-8 grid grid-cols-2 gap-16 text-center text-xs">
+              <div>
+                <div className="border-t border-slate-800 w-64 mx-auto pt-2 font-bold">Coordinación de Carrera</div>
+                <p className="text-slate-600">Validación de Carga Horaria y Aulas</p>
+              </div>
+              <div>
+                <div className="border-t border-slate-800 w-64 mx-auto pt-2 font-bold">Decanato de Facultad</div>
+                <p className="text-slate-600">Aprobación Institucional — ULEAM</p>
               </div>
             </div>
-          </>
+          </div>
         )}
 
-        {/* ==================== VISTA 2: PARAMETRIZACIÓN Y EXCEL ==================== */}
-        {tabPrincipal === "PARAMETRIZACION" && usuario.rol !== "DOCENTE" && (
-          <div className="space-y-6">
-            {/* Banner Importación Masiva Excel (Patrón Adapter) */}
-            <div className="bg-slate-900 text-white p-6 rounded-2xl flex flex-wrap items-center justify-between gap-4">
-              <div className="flex items-start gap-3">
-                <div className="p-3 bg-emerald-500/20 text-emerald-400 rounded-xl border border-emerald-500/30">
-                  <FileSpreadsheet className="w-6 h-6" />
+        {/* ==================== PESTAÑA 2: DISPONIBILIDAD DOCENTE ==================== */}
+        {pestana === "disponibilidad" && usuario.rol !== "DOCENTE" && (
+          <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="flex items-center gap-3">
+                <div className="p-2.5 bg-amber-50 text-amber-600 rounded-xl">
+                  <Clock className="w-6 h-6" />
                 </div>
                 <div>
-                  <h2 className="font-bold text-base">
-                    Migración Rápida desde Excel Institucional (Patrón Adapter)
-                  </h2>
-                  <p className="text-xs text-slate-400 mt-0.5">
-                    Descarga la plantilla oficial, llena tus docentes, aulas, paralelos y materias, y súbela en un clic.
+                  <h2 className="font-bold text-slate-900">Matriz de Disponibilidad Horaria por Docente</h2>
+                  <p className="text-xs text-slate-500">
+                    Haz clic en una celda para bloquear o habilitar franjas (gestión académica, tutorías o clases en otra facultad).
                   </p>
                 </div>
               </div>
 
+              <select
+                value={docenteDispId}
+                onChange={(e) => setDocenteDispId(Number(e.target.value))}
+                className="px-3.5 py-2 rounded-lg border border-slate-300 text-xs font-bold bg-slate-50"
+              >
+                {docentes.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.nombres} (Tope: {d.max_horas_docencia}h/sem)
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse min-w-[760px] text-xs">
+                <thead>
+                  <tr className="bg-slate-900 text-white uppercase">
+                    <th className="p-3 text-left border-r border-slate-800">Franja</th>
+                    {DIAS.map((d) => (
+                      <th key={d.id} className="p-3 text-center border-r border-slate-800">{d.nombre}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {HORAS_LISTA.map((h) => (
+                    <tr key={h.ini}>
+                      <td className="p-3 font-bold bg-slate-50 border-r border-slate-200">
+                        {h.ini} - {h.fin} ({h.jornada})
+                      </td>
+                      {DIAS.map((d) => {
+                        const franjaObj = franjas.find(
+                          (f) => f.dia_semana === d.id && f.hora_inicio === h.ini
+                        );
+                        const bloqueado = franjaObj
+                          ? indisponibilidades.some(
+                              (i) => i.docente_id === docenteDispId && i.franja_id === franjaObj.id
+                            )
+                          : false;
+
+                        return (
+                          <td key={d.id} className="p-2 border-r border-slate-200 text-center">
+                            {franjaObj ? (
+                              <button
+                                onClick={() => toggleDisponibilidadDocente(franjaObj.id)}
+                                className={`w-full py-2.5 px-2 rounded-lg font-bold transition cursor-pointer ${
+                                  bloqueado
+                                    ? "bg-red-100 text-red-800 border border-red-300 hover:bg-red-200"
+                                    : "bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100"
+                                }`}
+                              >
+                                {bloqueado ? "NO DISPONIBLE" : "DISPONIBLE"}
+                              </button>
+                            ) : (
+                              <span className="text-slate-400">-</span>
+                            )}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* ==================== PESTAÑA 3: PARAMETRIZACIÓN Y EXCEL ==================== */}
+        {pestana === "parametrizacion" && usuario.rol !== "DOCENTE" && (
+          <div className="space-y-6">
+            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <h3 className="font-bold text-slate-900 flex items-center gap-2">
+                  <FileSpreadsheet className="w-5 h-5 text-emerald-600" />
+                  Adaptador Excel Institucional (Migración Masiva)
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Descarga la plantilla oficial, llena tus docentes, aulas, paralelos y materias, y súbela en un clic.
+                </p>
+              </div>
               <div className="flex flex-wrap items-center gap-3">
                 <a
                   href={`${API_URL}/excel/plantilla`}
-                  className="flex items-center gap-2 px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold border border-slate-700"
+                  className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold border border-slate-300"
                 >
-                  <Download className="w-4 h-4 text-emerald-400" />
+                  <Download className="w-4 h-4" />
                   Descargar Plantilla .XLSX
                 </a>
-
-                <label className="flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer">
+                <label className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer">
                   <Upload className="w-4 h-4" />
-                  Subir Excel y Cargar Todo
-                  <input type="file" accept=".xlsx" onChange={handleSubirExcel} className="hidden" />
+                  Subir Excel de Carga
+                  <input type="file" accept=".xlsx" onChange={subirExcel} className="hidden" />
                 </label>
               </div>
             </div>
 
-            {/* Grid de Formularios de Registro */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-              {/* 1. Registrar Docente */}
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  enviarRegistro("docentes", nuevoDocente, () =>
-                    setNuevoDocente({ cedula: "", nombres: "", correo: "", titulo: "Ing.", max_horas_docencia: 20 })
-                  );
-                }}
-                className="bg-white p-5 rounded-xl border border-slate-200 space-y-3"
-              >
-                <h3 className="font-bold text-sm text-slate-800">1. Registrar Docente</h3>
-                <input
-                  required
-                  placeholder="Cédula (ej. 1312345678)"
-                  value={nuevoDocente.cedula}
-                  onChange={(e) => setNuevoDocente({ ...nuevoDocente, cedula: e.target.value })}
-                  className="w-full p-2 rounded-lg border border-slate-300 text-xs"
-                />
-                <input
-                  required
-                  placeholder="Nombres completos"
-                  value={nuevoDocente.nombres}
-                  onChange={(e) => setNuevoDocente({ ...nuevoDocente, nombres: e.target.value })}
-                  className="w-full p-2 rounded-lg border border-slate-300 text-xs"
-                />
-                <input
-                  required
-                  type="email"
-                  placeholder="Correo institucional"
-                  value={nuevoDocente.correo}
-                  onChange={(e) => setNuevoDocente({ ...nuevoDocente, correo: e.target.value })}
-                  className="w-full p-2 rounded-lg border border-slate-300 text-xs"
-                />
-                <div className="flex items-center gap-2">
-                  <label className="text-xs text-slate-500 shrink-0">Tope horas clase/sem:</label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={40}
-                    value={nuevoDocente.max_horas_docencia}
-                    onChange={(e) =>
-                      setNuevoDocente({ ...nuevoDocente, max_horas_docencia: Number(e.target.value) })
-                    }
-                    className="w-full p-2 rounded-lg border border-slate-300 text-xs"
-                  />
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              {/* Crear Docente */}
+              <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+                <h4 className="font-bold text-sm mb-3 flex items-center gap-2">
+                  <Users className="w-4 h-4 text-indigo-600" /> Registrar Docente (Tope Real de Docencia)
+                </h4>
+                <div className="grid grid-cols-2 gap-2.5 text-xs">
+                  <input placeholder="Cédula" value={formDoc.cedula} onChange={(e) => setFormDoc({ ...formDoc, cedula: e.target.value })} className="p-2 border rounded-lg" />
+                  <input placeholder="Nombres completos" value={formDoc.nombres} onChange={(e) => setFormDoc({ ...formDoc, nombres: e.target.value })} className="p-2 border rounded-lg" />
+                  <input placeholder="Correo institucional" value={formDoc.correo} onChange={(e) => setFormDoc({ ...formDoc, correo: e.target.value })} className="p-2 border rounded-lg" />
+                  <div className="flex items-center gap-1">
+                    <span className="text-slate-500">Tope h/sem:</span>
+                    <input type="number" value={formDoc.max_horas_docencia} onChange={(e) => setFormDoc({ ...formDoc, max_horas_docencia: Number(e.target.value) })} className="p-2 border rounded-lg w-full" />
+                  </div>
                 </div>
-                <button className="w-full py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer">
+                <button
+                  onClick={() => enviarFormulario("/docentes", formDoc, () => setFormDoc({ cedula: "", nombres: "", correo: "", titulo: "Mgtr.", max_horas_docencia: 20 }))}
+                  className="mt-3 w-full py-2 rounded-lg bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-700 cursor-pointer"
+                >
                   Guardar Docente
                 </button>
-              </form>
+              </div>
 
-              {/* 2. Registrar Aula o Laboratorio */}
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  enviarRegistro("espacios", nuevoEspacio, () =>
-                    setNuevoEspacio({ codigo: "", tipo: "LABORATORIO", capacidad: 35 })
-                  );
-                }}
-                className="bg-white p-5 rounded-xl border border-slate-200 space-y-3"
-              >
-                <h3 className="font-bold text-sm text-slate-800">2. Registrar Aula / Laboratorio</h3>
-                <input
-                  required
-                  placeholder="Código (ej. Lab-205 o Aula-104)"
-                  value={nuevoEspacio.codigo}
-                  onChange={(e) => setNuevoEspacio({ ...nuevoEspacio, codigo: e.target.value })}
-                  className="w-full p-2 rounded-lg border border-slate-300 text-xs"
-                />
-                <select
-                  value={nuevoEspacio.tipo}
-                  onChange={(e) => setNuevoEspacio({ ...nuevoEspacio, tipo: e.target.value })}
-                  className="w-full p-2 rounded-lg border border-slate-300 text-xs"
-                >
-                  <option value="LABORATORIO">LABORATORIO DE CÓMPUTO</option>
-                  <option value="AULA">AULA TEÓRICA</option>
-                </select>
-                <div className="flex items-center gap-2">
-                  <label className="text-xs text-slate-500 shrink-0">Capacidad (aforo):</label>
-                  <input
-                    type="number"
-                    min={5}
-                    max={120}
-                    value={nuevoEspacio.capacidad}
-                    onChange={(e) =>
-                      setNuevoEspacio({ ...nuevoEspacio, capacidad: Number(e.target.value) })
-                    }
-                    className="w-full p-2 rounded-lg border border-slate-300 text-xs"
-                  />
+              {/* Crear Espacio Físico */}
+              <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+                <h4 className="font-bold text-sm mb-3 flex items-center gap-2">
+                  <Building2 className="w-4 h-4 text-indigo-600" /> Registrar Aula o Laboratorio
+                </h4>
+                <div className="grid grid-cols-3 gap-2.5 text-xs">
+                  <input placeholder="Código (ej. Lab-204)" value={formEsp.codigo} onChange={(e) => setFormEsp({ ...formEsp, codigo: e.target.value })} className="p-2 border rounded-lg" />
+                  <select value={formEsp.tipo} onChange={(e) => setFormEsp({ ...formEsp, tipo: e.target.value })} className="p-2 border rounded-lg">
+                    <option value="LABORATORIO">LABORATORIO</option>
+                    <option value="AULA">AULA</option>
+                  </select>
+                  <input type="number" placeholder="Aforo" value={formEsp.capacidad} onChange={(e) => setFormEsp({ ...formEsp, capacidad: Number(e.target.value) })} className="p-2 border rounded-lg" />
                 </div>
-                <button className="w-full py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer">
+                <button
+                  onClick={() => enviarFormulario("/espacios", formEsp, () => setFormEsp({ codigo: "", tipo: "LABORATORIO", capacidad: 35 }))}
+                  className="mt-3 w-full py-2 rounded-lg bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-700 cursor-pointer"
+                >
                   Guardar Espacio Físico
                 </button>
-              </form>
+              </div>
 
-              {/* 3. Registrar Paralelo */}
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  enviarRegistro("paralelos", { ...nuevoParalelo, periodo_id: periodoId });
-                }}
-                className="bg-white p-5 rounded-xl border border-slate-200 space-y-3"
-              >
-                <h3 className="font-bold text-sm text-slate-800">3. Crear Paralelo por Nivel</h3>
-                <div className="grid grid-cols-2 gap-2">
-                  <input
-                    type="number"
-                    min={1}
-                    max={10}
-                    placeholder="Nivel (1-9)"
-                    value={nuevoParalelo.nivel}
-                    onChange={(e) => setNuevoParalelo({ ...nuevoParalelo, nivel: Number(e.target.value) })}
-                    className="w-full p-2 rounded-lg border border-slate-300 text-xs"
-                  />
-                  <input
-                    required
-                    placeholder="Paralelo (A, B, C)"
-                    value={nuevoParalelo.codigo}
-                    onChange={(e) => setNuevoParalelo({ ...nuevoParalelo, codigo: e.target.value })}
-                    className="w-full p-2 rounded-lg border border-slate-300 text-xs"
-                  />
+              {/* Crear Paralelo */}
+              <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+                <h4 className="font-bold text-sm mb-3 flex items-center gap-2">
+                  <Layers className="w-4 h-4 text-indigo-600" /> Crear Paralelo con Jornada Fija
+                </h4>
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  <select value={formPar.carrera_id} onChange={(e) => setFormPar({ ...formPar, carrera_id: Number(e.target.value) })} className="p-2 border rounded-lg">
+                    {carreras.map((c) => (
+                      <option key={c.id} value={c.id}>{c.codigo} - {c.nombre}</option>
+                    ))}
+                  </select>
+                  <input type="number" placeholder="Nivel (1..9)" value={formPar.nivel} onChange={(e) => setFormPar({ ...formPar, nivel: Number(e.target.value) })} className="p-2 border rounded-lg" />
+                  <input placeholder="Paralelo (A, B, C)" value={formPar.codigo} onChange={(e) => setFormPar({ ...formPar, codigo: e.target.value })} className="p-2 border rounded-lg" />
+                  <select value={formPar.jornada} onChange={(e) => setFormPar({ ...formPar, jornada: e.target.value })} className="p-2 border rounded-lg">
+                    <option value="MATUTINA">MATUTINA</option>
+                    <option value="VESPERTINA">VESPERTINA</option>
+                  </select>
                 </div>
-                <select
-                  value={nuevoParalelo.jornada}
-                  onChange={(e) => setNuevoParalelo({ ...nuevoParalelo, jornada: e.target.value })}
-                  className="w-full p-2 rounded-lg border border-slate-300 text-xs"
+                <button
+                  onClick={() => enviarFormulario("/paralelos", { ...formPar, periodo_id: periodoId })}
+                  className="mt-3 w-full py-2 rounded-lg bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-700 cursor-pointer"
                 >
-                  <option value="MATUTINA">JORNADA MATUTINA</option>
-                  <option value="VESPERTINA">JORNADA VESPERTINA</option>
-                </select>
-                <input
-                  type="number"
-                  placeholder="Estudiantes inscritos"
-                  value={nuevoParalelo.num_estudiantes}
-                  onChange={(e) =>
-                    setNuevoParalelo({ ...nuevoParalelo, num_estudiantes: Number(e.target.value) })
-                  }
-                  className="w-full p-2 rounded-lg border border-slate-300 text-xs"
-                />
-                <button className="w-full py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer">
-                  Guardar Paralelo
+                  Crear Paralelo
                 </button>
-              </form>
+              </div>
 
-              {/* 4. Registrar Asignatura */}
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  enviarRegistro("asignaturas", nuevaAsignatura, () =>
-                    setNuevaAsignatura({ nivel: 2, codigo: "", nombre: "", horas_semanales: 4, requiere_laboratorio: true })
-                  );
-                }}
-                className="bg-white p-5 rounded-xl border border-slate-200 space-y-3"
-              >
-                <h3 className="font-bold text-sm text-slate-800">4. Registrar Asignatura</h3>
-                <div className="grid grid-cols-2 gap-2">
-                  <input
-                    type="number"
-                    min={1}
-                    max={10}
-                    placeholder="Nivel"
-                    value={nuevaAsignatura.nivel}
-                    onChange={(e) => setNuevaAsignatura({ ...nuevaAsignatura, nivel: Number(e.target.value) })}
-                    className="w-full p-2 rounded-lg border border-slate-300 text-xs"
-                  />
-                  <input
-                    required
-                    placeholder="Código (TI-201)"
-                    value={nuevaAsignatura.codigo}
-                    onChange={(e) => setNuevaAsignatura({ ...nuevaAsignatura, codigo: e.target.value })}
-                    className="w-full p-2 rounded-lg border border-slate-300 text-xs"
-                  />
-                </div>
-                <input
-                  required
-                  placeholder="Nombre de la asignatura"
-                  value={nuevaAsignatura.nombre}
-                  onChange={(e) => setNuevaAsignatura({ ...nuevaAsignatura, nombre: e.target.value })}
-                  className="w-full p-2 rounded-lg border border-slate-300 text-xs"
-                />
-                <div className="flex items-center justify-between gap-2">
-                  <input
-                    type="number"
-                    min={2}
-                    max={10}
-                    step={2}
-                    value={nuevaAsignatura.horas_semanales}
-                    onChange={(e) =>
-                      setNuevaAsignatura({ ...nuevaAsignatura, horas_semanales: Number(e.target.value) })
-                    }
-                    className="w-24 p-2 rounded-lg border border-slate-300 text-xs"
-                  />
-                  <label className="flex items-center gap-1.5 text-xs text-slate-700">
-                    <input
-                      type="checkbox"
-                      checked={nuevaAsignatura.requiere_laboratorio}
-                      onChange={(e) =>
-                        setNuevaAsignatura({ ...nuevaAsignatura, requiere_laboratorio: e.target.checked })
-                      }
-                    />
-                    Requiere Laboratorio
+              {/* Crear Asignatura */}
+              <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+                <h4 className="font-bold text-sm mb-3 flex items-center gap-2">
+                  <BookOpen className="w-4 h-4 text-indigo-600" /> Registrar Asignatura
+                </h4>
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  <select value={formAsig.carrera_id} onChange={(e) => setFormAsig({ ...formAsig, carrera_id: Number(e.target.value) })} className="p-2 border rounded-lg">
+                    {carreras.map((c) => (
+                      <option key={c.id} value={c.id}>{c.codigo} - {c.nombre}</option>
+                    ))}
+                  </select>
+                  <input type="number" placeholder="Nivel" value={formAsig.nivel} onChange={(e) => setFormAsig({ ...formAsig, nivel: Number(e.target.value) })} className="p-2 border rounded-lg" />
+                  <input placeholder="Código (ej. TI-305)" value={formAsig.codigo} onChange={(e) => setFormAsig({ ...formAsig, codigo: e.target.value })} className="p-2 border rounded-lg" />
+                  <input placeholder="Nombre materia" value={formAsig.nombre} onChange={(e) => setFormAsig({ ...formAsig, nombre: e.target.value })} className="p-2 border rounded-lg" />
+                  <input type="number" placeholder="Horas/sem (2, 4, 6)" value={formAsig.horas_semanales} onChange={(e) => setFormAsig({ ...formAsig, horas_semanales: Number(e.target.value) })} className="p-2 border rounded-lg" />
+                  <label className="flex items-center gap-1.5 font-medium">
+                    <input type="checkbox" checked={formAsig.requiere_laboratorio} onChange={(e) => setFormAsig({ ...formAsig, requiere_laboratorio: e.target.checked })} />
+                    Requiere Lab
                   </label>
                 </div>
-                <button className="w-full py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer">
+                <button
+                  onClick={() => enviarFormulario("/asignaturas", formAsig)}
+                  className="mt-3 w-full py-2 rounded-lg bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-700 cursor-pointer"
+                >
                   Guardar Asignatura
                 </button>
-              </form>
+              </div>
+            </div>
 
-              {/* 5. Vincular Carga Académica */}
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  enviarRegistro("asignaciones", { ...nuevaCarga, periodo_id: periodoId });
-                }}
-                className="bg-white p-5 rounded-xl border border-slate-200 space-y-3 md:col-span-2"
-              >
-                <h3 className="font-bold text-sm text-slate-800">
-                  5. Asignar Carga Docente (Paralelo + Materia + Docente)
-                </h3>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-500 mb-1">Paralelo</label>
-                    <select
-                      value={nuevaCarga.paralelo_id}
-                      onChange={(e) => setNuevaCarga({ ...nuevaCarga, paralelo_id: Number(e.target.value) })}
-                      className="w-full p-2 rounded-lg border border-slate-300 text-xs"
-                    >
-                      {(catalogo?.paralelos || []).map((p: any) => (
-                        <option key={p.id} value={p.id}>
-                          Nivel {p.nivel} - {p.codigo} ({p.jornada})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-500 mb-1">Asignatura</label>
-                    <select
-                      value={nuevaCarga.asignatura_id}
-                      onChange={(e) => setNuevaCarga({ ...nuevaCarga, asignatura_id: Number(e.target.value) })}
-                      className="w-full p-2 rounded-lg border border-slate-300 text-xs"
-                    >
-                      {(catalogo?.asignaturas || []).map((a: any) => (
-                        <option key={a.id} value={a.id}>
-                          N{a.nivel} • {a.nombre} ({a.horas_semanales}h)
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-500 mb-1">Docente</label>
-                    <select
-                      value={nuevaCarga.docente_id}
-                      onChange={(e) => setNuevaCarga({ ...nuevaCarga, docente_id: Number(e.target.value) })}
-                      className="w-full p-2 rounded-lg border border-slate-300 text-xs"
-                    >
-                      {(catalogo?.docentes || []).map((d: any) => (
-                        <option key={d.id} value={d.id}>
-                          {d.nombres}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-                <button className="px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer">
-                  Vincular Carga Académica
+            {/* Vincular Docente - Materia - Paralelo */}
+            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+              <h4 className="font-bold text-sm mb-3">Asignar Carga Académica (Docente + Asignatura + Paralelo)</h4>
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
+                <select value={formCarga.paralelo_id} onChange={(e) => setFormCarga({ ...formCarga, paralelo_id: Number(e.target.value) })} className="p-2.5 border rounded-lg">
+                  {paralelos.map((p) => (
+                    <option key={p.id} value={p.id}>[{p.carrera_codigo}] Nivel {p.nivel}-{p.codigo} ({p.jornada})</option>
+                  ))}
+                </select>
+                <select value={formCarga.asignatura_id} onChange={(e) => setFormCarga({ ...formCarga, asignatura_id: Number(e.target.value) })} className="p-2.5 border rounded-lg">
+                  {asignaturas.map((a) => (
+                    <option key={a.id} value={a.id}>{a.codigo} - {a.nombre} ({a.horas_semanales}h)</option>
+                  ))}
+                </select>
+                <select value={formCarga.docente_id} onChange={(e) => setFormCarga({ ...formCarga, docente_id: Number(e.target.value) })} className="p-2.5 border rounded-lg">
+                  {docentes.map((d) => (
+                    <option key={d.id} value={d.id}>{d.nombres} (Tope {d.max_horas_docencia}h)</option>
+                  ))}
+                </select>
+                <button
+                  onClick={() => enviarFormulario("/asignaciones", { ...formCarga, periodo_id: periodoId })}
+                  className="py-2.5 px-4 rounded-lg bg-slate-900 text-white font-bold hover:bg-slate-800 cursor-pointer"
+                >
+                  Vincular Carga
                 </button>
-              </form>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ==================== PESTAÑA 4: ADMIN MULTI-CARRERA ==================== */}
+        {pestana === "admin" && usuario.rol === "ADMIN" && (
+          <div className="space-y-6">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              {/* Crear Carrera */}
+              <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+                <h4 className="font-bold text-sm mb-3 flex items-center gap-2">
+                  <ShieldCheck className="w-4 h-4 text-purple-600" /> Registrar Nueva Carrera en la Facultad
+                </h4>
+                <div className="grid grid-cols-3 gap-2.5 text-xs">
+                  <input placeholder="Código (ej. IA)" value={formCarrera.codigo} onChange={(e) => setFormCarrera({ ...formCarrera, codigo: e.target.value })} className="p-2 border rounded-lg" />
+                  <input placeholder="Nombre de Carrera" value={formCarrera.nombre} onChange={(e) => setFormCarrera({ ...formCarrera, nombre: e.target.value })} className="p-2 border rounded-lg col-span-2" />
+                </div>
+                <button
+                  onClick={() => enviarFormulario("/admin/carreras", formCarrera, () => setFormCarrera({ codigo: "", nombre: "" }))}
+                  className="mt-3 w-full py-2 rounded-lg bg-purple-600 text-white text-xs font-bold hover:bg-purple-700 cursor-pointer"
+                >
+                  Crear Carrera
+                </button>
+              </div>
+
+              {/* Crear Coordinador Multi-Carrera */}
+              <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+                <h4 className="font-bold text-sm mb-3 flex items-center gap-2">
+                  <UserCheck className="w-4 h-4 text-purple-600" /> Crear Coordinador y Asignar Múltiples Carreras
+                </h4>
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  <input placeholder="Cédula" value={formCoord.cedula} onChange={(e) => setFormCoord({ ...formCoord, cedula: e.target.value })} className="p-2 border rounded-lg" />
+                  <input placeholder="Nombres completos" value={formCoord.nombres} onChange={(e) => setFormCoord({ ...formCoord, nombres: e.target.value })} className="p-2 border rounded-lg" />
+                  <input placeholder="Correo institucional" value={formCoord.correo} onChange={(e) => setFormCoord({ ...formCoord, correo: e.target.value })} className="p-2 border rounded-lg col-span-2" />
+                </div>
+                <div className="mt-2.5 flex flex-wrap gap-2 text-xs">
+                  {carreras.map((c) => {
+                    const marcada = formCoord.carreras_ids.includes(c.id);
+                    return (
+                      <label key={c.id} className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-300 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={marcada}
+                          onChange={(e) => {
+                            const ids = e.target.checked
+                              ? [...formCoord.carreras_ids, c.id]
+                              : formCoord.carreras_ids.filter((id) => id !== c.id);
+                            setFormCoord({ ...formCoord, carreras_ids: ids });
+                          }}
+                        />
+                        {c.codigo}
+                      </label>
+                    );
+                  })}
+                </div>
+                <button
+                  onClick={() => enviarFormulario("/admin/coordinadores", formCoord, () => setFormCoord({ cedula: "", nombres: "", correo: "", carreras_ids: [1] }))}
+                  className="mt-3 w-full py-2 rounded-lg bg-purple-600 text-white text-xs font-bold hover:bg-purple-700 cursor-pointer"
+                >
+                  Crear Coordinador Multi-Carrera
+                </button>
+              </div>
+            </div>
+
+            {/* Control de Periodos y Coordinadores Activos */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+                <h4 className="font-bold text-sm mb-3">Control de Estados de Periodos Académicos</h4>
+                <div className="space-y-2 text-xs">
+                  {periodos.map((p) => (
+                    <div key={p.id} className="flex items-center justify-between p-2.5 rounded-lg bg-slate-50 border">
+                      <span className="font-bold">{p.codigo}</span>
+                      <select
+                        value={p.estado}
+                        onChange={(e) => cambiarEstadoPeriodo(p.id, e.target.value)}
+                        className="px-2.5 py-1 rounded border font-bold bg-white"
+                      >
+                        <option value="PLANIFICACION">PLANIFICACION</option>
+                        <option value="ACTIVO">ACTIVO</option>
+                        <option value="CERRADO">CERRADO</option>
+                      </select>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+                <h4 className="font-bold text-sm mb-3">Coordinadores Registrados</h4>
+                <div className="space-y-2 text-xs">
+                  {coordinadores.map((c) => (
+                    <div key={c.id} className="p-2.5 rounded-lg bg-slate-50 border flex items-center justify-between">
+                      <div>
+                        <p className="font-bold">{c.nombres}</p>
+                        <p className="text-slate-500">{c.correo}</p>
+                      </div>
+                      <span className="px-2 py-1 rounded bg-purple-100 text-purple-800 font-bold">
+                        {c.carreras.join(", ") || "Sin asignar"}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
             </div>
           </div>
         )}
@@ -1049,79 +1277,66 @@ export default function SighaApp() {
 
       {/* MODAL DE ASIGNACIÓN MANUAL */}
       {modalManual && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-xl">
-            <h3 className="font-bold text-lg text-slate-900">
-              Asignación Manual (Validador en Vivo)
-            </h3>
-            <p className="text-xs text-slate-500">
-              Pasa por la cadena de validación: Periodo Activo, Jornada, Laboratorio/Aforo, Tope 20h y Cruces.
+        <div className="fixed inset-0 bg-black/60 flex items-center justify-center p-4 z-50 no-print">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl">
+            <h3 className="font-bold text-base mb-1">Fijar Bloque Manual (Con Candado)</h3>
+            <p className="text-xs text-slate-500 mb-4">
+              La cadena de validación verificará periodo activo, disponibilidad docente, jornada, laboratorio/aforo, tope 20h y cero cruces.
             </p>
-            <form onSubmit={handleAsignarManual} className="space-y-3">
+            <form onSubmit={guardarBloqueManual} className="space-y-3 text-xs">
               <div>
-                <label className="block text-xs font-semibold mb-1">
-                  Asignación (Paralelo • Materia • Docente)
-                </label>
+                <label className="block font-bold mb-1">Asignación (Paralelo · Materia · Docente)</label>
                 <select
                   value={formManual.asignacion_id}
-                  onChange={(e) =>
-                    setFormManual({ ...formManual, asignacion_id: Number(e.target.value) })
-                  }
-                  className="w-full p-2 rounded-lg border border-slate-300 text-sm"
+                  onChange={(e) => setFormManual({ ...formManual, asignacion_id: Number(e.target.value) })}
+                  className="w-full p-2.5 border rounded-lg"
                 >
-                  {(catalogo?.asignaciones || []).map((a: any) => (
+                  {asignaciones.map((a) => (
                     <option key={a.id} value={a.id}>
                       {a.paralelo_texto} — {a.asignatura_nombre} ({a.docente_nombre})
                     </option>
                   ))}
                 </select>
               </div>
-
               <div>
-                <label className="block text-xs font-semibold mb-1">Franja Horaria</label>
+                <label className="block font-bold mb-1">Día y Franja Horaria</label>
                 <select
                   value={formManual.franja_id}
-                  onChange={(e) =>
-                    setFormManual({ ...formManual, franja_id: Number(e.target.value) })
-                  }
-                  className="w-full p-2 rounded-lg border border-slate-300 text-sm"
+                  onChange={(e) => setFormManual({ ...formManual, franja_id: Number(e.target.value) })}
+                  className="w-full p-2.5 border rounded-lg"
                 >
-                  {(catalogo?.franjas || []).map((f: any) => (
+                  {franjas.map((f) => (
                     <option key={f.id} value={f.id}>
-                      Día {f.dia_semana} ({f.jornada}) • {f.hora_inicio} - {f.hora_fin}
+                      {DIAS.find((d) => d.id === f.dia_semana)?.nombre} · {f.hora_inicio}-{f.hora_fin} ({f.jornada})
                     </option>
                   ))}
                 </select>
               </div>
-
               <div>
-                <label className="block text-xs font-semibold mb-1">Aula o Laboratorio</label>
+                <label className="block font-bold mb-1">Aula o Laboratorio</label>
                 <select
                   value={formManual.espacio_id}
-                  onChange={(e) =>
-                    setFormManual({ ...formManual, espacio_id: Number(e.target.value) })
-                  }
-                  className="w-full p-2 rounded-lg border border-slate-300 text-sm"
+                  onChange={(e) => setFormManual({ ...formManual, espacio_id: Number(e.target.value) })}
+                  className="w-full p-2.5 border rounded-lg"
                 >
-                  {(catalogo?.espacios || []).map((esp: any) => (
-                    <option key={esp.id} value={esp.id}>
-                      {esp.codigo} ({esp.tipo} • Cap: {esp.capacidad})
+                  {espacios.map((e) => (
+                    <option key={e.id} value={e.id}>
+                      {e.codigo} ({e.tipo} · Aforo {e.capacidad})
                     </option>
                   ))}
                 </select>
               </div>
-
               <div className="flex justify-end gap-2 pt-3">
                 <button
                   type="button"
                   onClick={() => setModalManual(false)}
-                  className="px-4 py-2 rounded-lg border border-slate-300 text-sm cursor-pointer"
+                  className="px-4 py-2 rounded-lg border border-slate-300 font-semibold cursor-pointer"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold cursor-pointer"
+                  className="px-4 py-2 rounded-lg bg-indigo-600 text-white font-bold hover:bg-indigo-700 cursor-pointer"
                 >
                   Validar y Fijar Bloque
                 </button>

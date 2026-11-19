@@ -1,6 +1,8 @@
-﻿from typing import Dict, List, Optional, Tuple
+﻿from collections import defaultdict
+from typing import Dict, List, Optional, Set, Tuple
 from ortools.sat.python import cp_model
-from app.domain.entities.enums import ModalidadAsignatura
+
+from app.domain.entities.enums import ModalidadAsignatura, TipoEspacio
 from app.domain.entities.modelos import (
     AsignacionAcademica,
     BloqueHorario,
@@ -13,192 +15,193 @@ from app.domain.interfaces.contratos import IGeneradorHorariosStrategy
 
 class CPSATGeneradorStrategy(IGeneradorHorariosStrategy):
     """
-    Motor matemático de satisfacción de restricciones (CP-SAT).
-    Garantiza 0 cruces de docente, espacio y paralelo, respeta jornadas,
-    laboratorios, topes de horas docentes y bloques ya ocupados por otros niveles.
+    Patrón STRATEGY (Motor Matemático Google OR-Tools CP-SAT):
+    - Restricciones duras: cero cruces (docente, paralelo, espacio), jornada,
+      laboratorios/aforo, tope real de horas docentes (20h), disponibilidad docente
+      y respeto de bloques fijados o de otros niveles.
+    - Restricciones blandas: distribuye sesiones de una misma asignatura en días
+      distintos (evita bloques de 4-6h seguidas el mismo día).
+    - Diagnóstico accionable previo en caso de imposibilidad matemática.
     """
+
+    def _diagnosticar_viabilidad(
+        self,
+        asignaciones: List[AsignacionAcademica],
+        franjas: List[FranjaHoraria],
+        espacios: List[EspacioFisico],
+        bloques_fijos: List[BloqueHorario],
+        indisponibilidades: Set[Tuple[int, int]],
+    ) -> None:
+        # 1. Validar tope de horas por docente (fijas + nuevas)
+        horas_docente: Dict[int, int] = defaultdict(int)
+        docente_ref = {}
+        for bf in bloques_fijos:
+            horas_docente[bf.asignacion.docente.id] += bf.franja.duracion_horas
+            docente_ref[bf.asignacion.docente.id] = bf.asignacion.docente
+
+        for asig in asignaciones:
+            fijas_esta = sum(bf.franja.duracion_horas for bf in bloques_fijos if bf.asignacion.id == asig.id)
+            faltantes = max(0, asig.asignatura.horas_semanales - fijas_esta)
+            horas_docente[asig.docente.id] += faltantes
+            docente_ref[asig.docente.id] = asig.docente
+
+        for doc_id, total_h in horas_docente.items():
+            doc = docente_ref[doc_id]
+            if total_h > doc.max_horas_docencia:
+                raise ValueError(
+                    f"Cuello de botella docente: {doc.nombres} tiene {total_h}h semanales asignadas, "
+                    f"pero su tope permitido de docencia es {doc.max_horas_docencia}h."
+                )
+
+        # 2. Validar existencia de laboratorios/aulas con aforo suficiente
+        labs = [e for e in espacios if e.tipo == TipoEspacio.LABORATORIO]
+        for asig in asignaciones:
+            if asig.asignatura.modalidad == ModalidadAsignatura.VIRTUAL:
+                continue
+            compatibles = [
+                e for e in espacios
+                if e.capacidad >= asig.paralelo.num_estudiantes
+                and (not asig.asignatura.requiere_laboratorio or e.tipo == TipoEspacio.LABORATORIO)
+            ]
+            if not compatibles:
+                tipo_req = "LABORATORIO" if asig.asignatura.requiere_laboratorio else "AULA"
+                raise ValueError(
+                    f"Cuello de botella de infraestructura: '{asig.asignatura.nombre}' "
+                    f"(Nivel {asig.paralelo.nivel}-{asig.paralelo.codigo}, {asig.paralelo.num_estudiantes} est.) "
+                    f"requiere {tipo_req} y no existe ningún espacio con capacidad suficiente."
+                )
+
+        # 3. Validar capacidad global de horas de laboratorio
+        horas_lab_req = sum(
+            max(0, a.asignatura.horas_semanales - sum(bf.franja.duracion_horas for bf in bloques_fijos if bf.asignacion.id == a.id))
+            for a in asignaciones
+            if a.asignatura.requiere_laboratorio and a.asignatura.modalidad != ModalidadAsignatura.VIRTUAL
+        )
+        capacidad_lab_total = len(labs) * sum(f.duracion_horas for f in franjas)
+        if horas_lab_req > capacidad_lab_total:
+            raise ValueError(
+                f"Cuello de botella de laboratorios: se requieren {horas_lab_req}h de laboratorio, "
+                f"pero los {len(labs)} laboratorios disponibles solo cubren {capacidad_lab_total}h."
+            )
 
     def generar(
         self,
         periodo: PeriodoAcademico,
-        asignaciones_pendientes: List[AsignacionAcademica],
-        bloques_ocupados: List[BloqueHorario],
-        franjas_disponibles: List[FranjaHoraria],
-        espacios_disponibles: List[EspacioFisico],
+        asignaciones: List[AsignacionAcademica],
+        franjas: List[FranjaHoraria],
+        espacios: List[EspacioFisico],
+        bloques_fijos: List[BloqueHorario],
+        indisponibilidades: Optional[Set[Tuple[int, int]]] = None,
     ) -> List[BloqueHorario]:
-        if not periodo.permite_edicion():
-            raise ValueError(f"Periodo {periodo.codigo} cerrado; no se pueden generar horarios.")
-
-        if not asignaciones_pendientes:
-            return []
+        indisp = indisponibilidades or set()
+        self._diagnosticar_viabilidad(asignaciones, franjas, espacios, bloques_fijos, indisp)
 
         model = cp_model.CpModel()
+        x = {}  # (asig_id, franja_id, espacio_id_o_0) -> BoolVar
 
-        # Indexar ocupaciones previas (ej. niveles ya generados o bloques fijados)
-        docente_ocupado = {(b.asignacion.docente.id, b.franja.id) for b in bloques_ocupados}
-        paralelo_ocupado = {(b.asignacion.paralelo.id, b.franja.id) for b in bloques_ocupados}
-        espacio_ocupado = {
-            (b.espacio.id, b.franja.id) for b in bloques_ocupados if b.espacio is not None
-        }
+        ocupado_docente = {(b.asignacion.docente.id, b.franja.id) for b in bloques_fijos}
+        ocupado_paralelo = {(b.asignacion.paralelo.id, b.franja.id) for b in bloques_fijos}
+        ocupado_espacio = {(b.espacio.id, b.franja.id) for b in bloques_fijos if b.espacio}
 
-        # Variables booleanas x[(asig_idx, franja_id, espacio_id)]
-        # espacio_id = -1 representa aula virtual
-        variables: Dict[Tuple[int, int, int], cp_model.IntVar] = {}
+        fijas_por_asig = defaultdict(int)
+        for b in bloques_fijos:
+            fijas_por_asig[b.asignacion.id] += 1
 
-        for a_idx, asig in enumerate(asignaciones_pendientes):
-            es_virtual = asig.asignatura.modalidad == ModalidadAsignatura.VIRTUAL
-            espacios_validos: List[Optional[EspacioFisico]] = (
-                [None]
-                if es_virtual
-                else [
-                    e
-                    for e in espacios_disponibles
-                    if e.soporta_grupo(
-                        asig.paralelo.num_estudiantes,
-                        asig.asignatura.requiere_laboratorio,
-                    )
-                ]
-            )
+        espacio_por_id = {e.id: e for e in espacios}
+        franja_por_id = {f.id: f for f in franjas}
+        asig_por_id = {a.id: a for a in asignaciones}
 
-            if not espacios_validos:
-                raise ValueError(
-                    f"Sin espacios físicos compatibles para '{asig.asignatura.nombre}' "
-                    f"(Paralelo {asig.paralelo.nivel}-{asig.paralelo.codigo}, "
-                    f"Lab={asig.asignatura.requiere_laboratorio})."
-                )
-
-            franjas_validas = [
-                f for f in franjas_disponibles if f.jornada == asig.paralelo.jornada
+        # 1. Crear variables solo para combinaciones válidas
+        for a in asignaciones:
+            es_virtual = a.asignatura.modalidad == ModalidadAsignatura.VIRTUAL
+            espacios_validos = [None] if es_virtual else [
+                e for e in espacios
+                if e.capacidad >= a.paralelo.num_estudiantes
+                and (not a.asignatura.requiere_laboratorio or e.tipo == TipoEspacio.LABORATORIO)
             ]
+            franjas_validas = [f for f in franjas if f.jornada == a.paralelo.jornada]
 
             for f in franjas_validas:
-                if (asig.docente.id, f.id) in docente_ocupado:
+                if (a.docente.id, f.id) in ocupado_docente:
                     continue
-                if (asig.paralelo.id, f.id) in paralelo_ocupado:
+                if (a.docente.id, f.id) in indisp:
                     continue
-
-                for esp in espacios_validos:
-                    esp_id = -1 if esp is None else esp.id
-                    if esp is not None and (esp.id, f.id) in espacio_ocupado:
+                if (a.paralelo.id, f.id) in ocupado_paralelo:
+                    continue
+                for e in espacios_validos:
+                    eid = e.id if e else 0
+                    if e and (e.id, f.id) in ocupado_espacio:
                         continue
+                    x[(a.id, f.id, eid)] = model.NewBoolVar(f"x_{a.id}_{f.id}_{eid}")
 
-                    var = model.NewBoolVar(f"x_a{a_idx}_f{f.id}_e{esp_id}")
-                    variables[(a_idx, f.id, esp_id)] = var
-
-        # 1. Cada asignación debe cubrir exactamente sus bloques semanales requeridos
-        for a_idx, asig in enumerate(asignaciones_pendientes):
-            bloques_requeridos = max(
-                1, asig.asignatura.horas_semanales // asig.asignatura.duracion_bloque
-            )
-            vars_asig = [
-                v for (ai, _, _), v in variables.items() if ai == a_idx
-            ]
-            if len(vars_asig) < bloques_requeridos:
+        # 2. Cubrir exactamente las horas semanales faltantes de cada asignación
+        for a in asignaciones:
+            bloques_necesarios = (a.asignatura.horas_semanales // a.asignatura.duracion_bloque) - fijas_por_asig[a.id]
+            if bloques_necesarios <= 0:
+                continue
+            vars_asig = [var for (aid, _, _), var in x.items() if aid == a.id]
+            if len(vars_asig) < bloques_necesarios:
                 raise ValueError(
-                    f"No hay suficientes franjas libres para '{asig.asignatura.nombre}' "
-                    f"en Paralelo {asig.paralelo.nivel}-{asig.paralelo.codigo}."
+                    f"Sin franjas suficientes para '{a.asignatura.nombre}' (Nivel {a.paralelo.nivel}-{a.paralelo.codigo}) "
+                    f"con {a.docente.nombres}. Revisa su disponibilidad horaria o jornada {a.paralelo.jornada.value}."
                 )
-            model.Add(sum(vars_asig) == bloques_requeridos)
+            model.Add(sum(vars_asig) == bloques_necesarios)
 
-            # Evitar repetir la misma materia dos veces el mismo día si requiere <= 5 sesiones
-            if bloques_requeridos <= 5:
-                dias = {f.dia_semana for f in franjas_disponibles}
-                franjas_por_dia = {
-                    d: {f.id for f in franjas_disponibles if f.dia_semana == d}
-                    for d in dias
-                }
-                for d, f_ids in franjas_por_dia.items():
-                    vars_dia = [
-                        v
-                        for (ai, fid, _), v in variables.items()
-                        if ai == a_idx and fid in f_ids
-                    ]
-                    if vars_dia:
-                        model.Add(sum(vars_dia) <= 1)
+        # 3. Cero cruces por Docente, Paralelo y Espacio en la misma franja
+        por_doc_franja = defaultdict(list)
+        por_par_franja = defaultdict(list)
+        por_esp_franja = defaultdict(list)
+        por_asig_dia = defaultdict(list)
 
-        # 2. Cero cruces de Docente por franja
-        docentes_ids = {a.docente.id for a in asignaciones_pendientes}
-        franjas_ids = {f.id for f in franjas_disponibles}
-        for d_id in docentes_ids:
-            for f_id in franjas_ids:
-                vars_df = [
-                    v
-                    for (ai, fid, _), v in variables.items()
-                    if fid == f_id and asignaciones_pendientes[ai].docente.id == d_id
-                ]
-                if len(vars_df) > 1:
-                    model.Add(sum(vars_df) <= 1)
+        for (aid, fid, eid), var in x.items():
+            a = asig_por_id[aid]
+            f = franja_por_id[fid]
+            por_doc_franja[(a.docente.id, fid)].append(var)
+            por_par_franja[(a.paralelo.id, fid)].append(var)
+            if eid != 0:
+                por_esp_franja[(eid, fid)].append(var)
+            por_asig_dia[(aid, f.dia_semana)].append(var)
 
-        # 3. Cero cruces de Paralelo por franja
-        paralelos_ids = {a.paralelo.id for a in asignaciones_pendientes}
-        for p_id in paralelos_ids:
-            for f_id in franjas_ids:
-                vars_pf = [
-                    v
-                    for (ai, fid, _), v in variables.items()
-                    if fid == f_id and asignaciones_pendientes[ai].paralelo.id == p_id
-                ]
-                if len(vars_pf) > 1:
-                    model.Add(sum(vars_pf) <= 1)
+        for vars_grupo in por_doc_franja.values():
+            model.Add(sum(vars_grupo) <= 1)
+        for vars_grupo in por_par_franja.values():
+            model.Add(sum(vars_grupo) <= 1)
+        for vars_grupo in por_esp_franja.values():
+            model.Add(sum(vars_grupo) <= 1)
 
-        # 4. Cero cruces de Espacio Físico por franja
-        espacios_ids = {e.id for e in espacios_disponibles if e.id is not None}
-        for e_id in espacios_ids:
-            for f_id in franjas_ids:
-                vars_ef = [
-                    v
-                    for (_, fid, eid), v in variables.items()
-                    if fid == f_id and eid == e_id
-                ]
-                if len(vars_ef) > 1:
-                    model.Add(sum(vars_ef) <= 1)
+        # 4. Restricción blanda de calidad: evitar repetir la misma materia el mismo día
+        penalizaciones = []
+        for (aid, dia), vars_dia in por_asig_dia.items():
+            if len(vars_dia) > 1:
+                exceso = model.NewIntVar(0, len(vars_dia), f"pen_{aid}_{dia}")
+                model.Add(exceso >= sum(vars_dia) - 1)
+                penalizaciones.append(exceso)
 
-        # 5. Respetar tope máximo de horas de docencia por profesor
-        for d_id in docentes_ids:
-            docente_obj = next(
-                a.docente for a in asignaciones_pendientes if a.docente.id == d_id
-            )
-            horas_previas = sum(
-                b.franja.duracion_horas
-                for b in bloques_ocupados
-                if b.asignacion.docente.id == d_id
-            )
-            franja_dur = {f.id: f.duracion_horas for f in franjas_disponibles}
-            vars_doc = [
-                v * franja_dur[fid]
-                for (ai, fid, _), v in variables.items()
-                if asignaciones_pendientes[ai].docente.id == d_id
-            ]
-            if vars_doc:
-                model.Add(horas_previas + sum(vars_doc) <= docente_obj.max_horas_docencia)
+        if penalizaciones:
+            model.Minimize(sum(penalizaciones))
 
-        # Resolver modelo
+        # 5. Resolver con CP-SAT
         solver = cp_model.CpSolver()
         solver.parameters.max_time_in_seconds = 10.0
         status = solver.Solve(model)
 
         if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
             raise ValueError(
-                "No existe combinación matemática sin cruces con las restricciones actuales. "
-                "Revise disponibilidad de laboratorios o tope de horas docentes."
+                "No existe combinación sin cruces con las restricciones actuales. "
+                "Revisa si algún docente tiene demasiadas franjas bloqueadas o faltan laboratorios en esa jornada."
             )
 
-        # Construir objetos BloqueHorario resultantes
-        franja_map = {f.id: f for f in franjas_disponibles}
-        espacio_map = {e.id: e for e in espacios_disponibles if e.id is not None}
         nuevos_bloques: List[BloqueHorario] = []
-
-        for (a_idx, f_id, e_id), var in variables.items():
+        for (aid, fid, eid), var in x.items():
             if solver.Value(var) == 1:
                 nuevos_bloques.append(
                     BloqueHorario(
                         id=None,
                         periodo_id=periodo.id,
-                        asignacion=asignaciones_pendientes[a_idx],
-                        franja=franja_map[f_id],
-                        espacio=None if e_id == -1 else espacio_map[e_id],
+                        asignacion=asig_por_id[aid],
+                        franja=franja_por_id[fid],
+                        espacio=espacio_por_id[eid] if eid != 0 else None,
                         fijado_manualmente=False,
                     )
                 )
-
         return nuevos_bloques

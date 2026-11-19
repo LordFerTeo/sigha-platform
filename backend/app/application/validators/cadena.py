@@ -1,126 +1,123 @@
-﻿from abc import ABC, abstractmethod
-from dataclasses import dataclass
-from typing import List, Optional
-from app.domain.entities.enums import ModalidadAsignatura
-from app.domain.entities.modelos import (
-    AsignacionAcademica,
-    BloqueHorario,
-    EspacioFisico,
-    FranjaHoraria,
-    PeriodoAcademico,
-)
+﻿from typing import List, Optional, Set, Tuple
+from app.domain.entities.enums import ModalidadAsignatura, TipoEspacio
+from app.domain.entities.modelos import BloqueHorario, PeriodoAcademico
+from app.domain.interfaces.contratos import ValidadorHorario
 
 
-@dataclass
-class SolicitudBloque:
-    periodo: PeriodoAcademico
-    asignacion: AsignacionAcademica
-    franja: FranjaHoraria
-    espacio: Optional[EspacioFisico]
-    bloques_existentes: List[BloqueHorario]
-
-
-class ValidadorHorario(ABC):
-    def __init__(self):
-        self._siguiente: Optional["ValidadorHorario"] = None
-
-    def encadenar(self, siguiente: "ValidadorHorario") -> "ValidadorHorario":
-        self._siguiente = siguiente
-        return siguiente
-
-    @abstractmethod
-    def validar(self, solicitud: SolicitudBloque) -> None:
-        if self._siguiente:
-            self._siguiente.validar(solicitud)
+class ContextoValidacion:
+    def __init__(
+        self,
+        periodo: PeriodoAcademico,
+        nuevo_bloque: BloqueHorario,
+        bloques_existentes: List[BloqueHorario],
+        indisponibilidades: Optional[Set[Tuple[int, int]]] = None,
+    ):
+        self.periodo = periodo
+        self.nuevo_bloque = nuevo_bloque
+        self.bloques_existentes = bloques_existentes
+        self.indisponibilidades = indisponibilidades or set()
 
 
 class ValidadorPeriodoActivo(ValidadorHorario):
-    def validar(self, solicitud: SolicitudBloque) -> None:
-        if not solicitud.periodo.permite_edicion():
+    def validar(self, ctx: ContextoValidacion) -> None:
+        if not ctx.periodo.permite_edicion():
             raise ValueError(
-                f"El periodo {solicitud.periodo.codigo} está {solicitud.periodo.estado.value} y no permite cambios."
+                f"Operación bloqueada: El periodo '{ctx.periodo.codigo}' está {ctx.periodo.estado.value}."
             )
-        super().validar(solicitud)
+        super().validar(ctx)
+
+
+class ValidadorDisponibilidadDocente(ValidadorHorario):
+    def validar(self, ctx: ContextoValidacion) -> None:
+        doc = ctx.nuevo_bloque.asignacion.docente
+        franja = ctx.nuevo_bloque.franja
+        if (doc.id, franja.id) in ctx.indisponibilidades:
+            raise ValueError(
+                f"Disponibilidad docente: {doc.nombres} tiene marcada esta franja como NO DISPONIBLE."
+            )
+        super().validar(ctx)
 
 
 class ValidadorJornadaParalelo(ValidadorHorario):
-    def validar(self, solicitud: SolicitudBloque) -> None:
-        if solicitud.franja.jornada != solicitud.asignacion.paralelo.jornada:
+    def validar(self, ctx: ContextoValidacion) -> None:
+        paralelo = ctx.nuevo_bloque.asignacion.paralelo
+        franja = ctx.nuevo_bloque.franja
+        if paralelo.jornada != franja.jornada:
             raise ValueError(
-                f"El paralelo {solicitud.asignacion.paralelo.codigo} es de jornada "
-                f"{solicitud.asignacion.paralelo.jornada.value}, no puede asignarse en {solicitud.franja.jornada.value}."
+                f"Incompatibilidad de jornada: El paralelo {paralelo.nivel}-{paralelo.codigo} es "
+                f"{paralelo.jornada.value} y la franja pertenece a {franja.jornada.value}."
             )
-        super().validar(solicitud)
+        super().validar(ctx)
 
 
 class ValidadorEspacioYAforo(ValidadorHorario):
-    def validar(self, solicitud: SolicitudBloque) -> None:
-        asig = solicitud.asignacion.asignatura
-        par = solicitud.asignacion.paralelo
+    def validar(self, ctx: ContextoValidacion) -> None:
+        asig = ctx.nuevo_bloque.asignacion.asignatura
+        paralelo = ctx.nuevo_bloque.asignacion.paralelo
+        espacio = ctx.nuevo_bloque.espacio
 
         if asig.modalidad == ModalidadAsignatura.VIRTUAL:
-            super().validar(solicitud)
+            super().validar(ctx)
             return
 
-        if solicitud.espacio is None:
-            raise ValueError(f"La asignatura {asig.nombre} es presencial y requiere un aula o laboratorio.")
+        if espacio is None:
+            raise ValueError(f"La asignatura '{asig.nombre}' es presencial y requiere un espacio físico.")
 
-        if not solicitud.espacio.soporta_grupo(par.num_estudiantes, asig.requiere_laboratorio):
+        if asig.requiere_laboratorio and espacio.tipo != TipoEspacio.LABORATORIO:
             raise ValueError(
-                f"El espacio {solicitud.espacio.codigo} ({solicitud.espacio.tipo.value}, cap. {solicitud.espacio.capacidad}) "
-                f"no cumple los requisitos de {asig.nombre} ({par.num_estudiantes} est., lab={asig.requiere_laboratorio})."
+                f"Tipo de espacio inválido: '{asig.nombre}' requiere LABORATORIO, pero '{espacio.codigo}' es AULA."
             )
-        super().validar(solicitud)
+
+        if espacio.capacidad < paralelo.num_estudiantes:
+            raise ValueError(
+                f"Aforo insuficiente: '{espacio.codigo}' soporta {espacio.capacidad} estudiantes y el paralelo tiene {paralelo.num_estudiantes}."
+            )
+        super().validar(ctx)
 
 
 class ValidadorCargaDocente(ValidadorHorario):
-    def validar(self, solicitud: SolicitudBloque) -> None:
-        docente = solicitud.asignacion.docente
+    def validar(self, ctx: ContextoValidacion) -> None:
+        docente = ctx.nuevo_bloque.asignacion.docente
         horas_actuales = sum(
             b.franja.duracion_horas
-            for b in solicitud.bloques_existentes
+            for b in ctx.bloques_existentes
             if b.asignacion.docente.id == docente.id
         )
-        if (horas_actuales + solicitud.franja.duracion_horas) > docente.max_horas_docencia:
+        horas_nuevas = horas_actuales + ctx.nuevo_bloque.franja.duracion_horas
+        if horas_nuevas > docente.max_horas_docencia:
             raise ValueError(
-                f"El docente {docente.nombres} excedería su tope de {docente.max_horas_docencia}h semanales."
+                f"Tope docente excedido: {docente.nombres} alcanzaría {horas_nuevas}h/sem (máximo permitido: {docente.max_horas_docencia}h)."
             )
-        super().validar(solicitud)
+        super().validar(ctx)
 
 
 class ValidadorCruces(ValidadorHorario):
-    def validar(self, solicitud: SolicitudBloque) -> None:
-        for b in solicitud.bloques_existentes:
-            if b.franja.id != solicitud.franja.id:
+    def validar(self, ctx: ContextoValidacion) -> None:
+        nb = ctx.nuevo_bloque
+        for ex in ctx.bloques_existentes:
+            if ex.franja.id != nb.franja.id:
                 continue
-
-            if b.asignacion.docente.id == solicitud.asignacion.docente.id:
+            if ex.asignacion.docente.id == nb.asignacion.docente.id:
                 raise ValueError(
-                    f"Cruce de docente: {solicitud.asignacion.docente.nombres} ya dicta clase en esa franja."
+                    f"Cruce de docente: {nb.asignacion.docente.nombres} ya dicta '{ex.asignacion.asignatura.nombre}' en esa franja."
                 )
-
-            if b.asignacion.paralelo.id == solicitud.asignacion.paralelo.id:
+            if ex.asignacion.paralelo.id == nb.asignacion.paralelo.id:
                 raise ValueError(
-                    f"Cruce de paralelo: Nivel {solicitud.asignacion.paralelo.nivel} "
-                    f"Paralelo {solicitud.asignacion.paralelo.codigo} ya tiene clase en esa franja."
+                    f"Cruce de paralelo: El paralelo {nb.asignacion.paralelo.nivel}-{nb.asignacion.paralelo.codigo} ya tiene clase a esa hora."
                 )
-
-            if (
-                solicitud.espacio is not None
-                and b.espacio is not None
-                and b.espacio.id == solicitud.espacio.id
-            ):
+            if nb.espacio and ex.espacio and ex.espacio.id == nb.espacio.id:
                 raise ValueError(
-                    f"Cruce de espacio: {solicitud.espacio.codigo} ya está ocupado en esa franja."
+                    f"Cruce de espacio físico: '{nb.espacio.codigo}' ya está ocupado por '{ex.asignacion.asignatura.nombre}'."
                 )
-        super().validar(solicitud)
+        super().validar(ctx)
 
 
 def construir_cadena_validacion() -> ValidadorHorario:
     v1 = ValidadorPeriodoActivo()
-    v2 = ValidadorJornadaParalelo()
-    v3 = ValidadorEspacioYAforo()
-    v4 = ValidadorCargaDocente()
-    v5 = ValidadorCruces()
-    v1.encadenar(v2).encadenar(v3).encadenar(v4).encadenar(v5)
+    v2 = ValidadorDisponibilidadDocente()
+    v3 = ValidadorJornadaParalelo()
+    v4 = ValidadorEspacioYAforo()
+    v5 = ValidadorCargaDocente()
+    v6 = ValidadorCruces()
+    v1.encadenar(v2).encadenar(v3).encadenar(v4).encadenar(v5).encadenar(v6)
     return v1

@@ -1,4 +1,4 @@
-﻿from typing import Optional
+﻿from typing import List, Optional
 from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
@@ -15,6 +15,8 @@ from app.infrastructure.database.orm_models import (
     AsignaturaORM,
     BloqueHorarioORM,
     CarreraORM,
+    CoordinadorCarreraORM,
+    DocenteDisponibilidadORM,
     EspacioFisicoORM,
     FranjaHorariaORM,
     ParaleloORM,
@@ -24,7 +26,7 @@ from app.infrastructure.database.orm_models import (
 from app.infrastructure.database.repositorio_sql import RepositorioHorariosSQL
 from app.infrastructure.database.seed import poblar_datos_iniciales
 
-app = FastAPI(title="SIGHA API - Sistema de Gestión de Horarios Académicos", version="1.1.0")
+app = FastAPI(title="SIGHA API - Sistema de Gestión de Horarios Académicos", version="2.0.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -59,29 +61,37 @@ class AsignarManualRequest(BaseModel):
     fijado_manualmente: bool = True
 
 
+class MoverBloqueRequest(BaseModel):
+    nueva_franja_id: int
+    nuevo_espacio_id: Optional[int] = None
+
+
 class CrearDocenteRequest(BaseModel):
     cedula: str
     nombres: str
     correo: str
     titulo: str = "Ing."
     max_horas_docencia: int = 20
+    carrera_id: int = 1
 
 
 class CrearEspacioRequest(BaseModel):
     codigo: str
-    tipo: str  # AULA | LABORATORIO
+    tipo: str
     capacidad: int = 35
 
 
 class CrearParaleloRequest(BaseModel):
     periodo_id: int
+    carrera_id: int = 1
     nivel: int
     codigo: str
-    jornada: str  # MATUTINA | VESPERTINA
+    jornada: str
     num_estudiantes: int = 30
 
 
 class CrearAsignaturaRequest(BaseModel):
+    carrera_id: int = 1
     nivel: int
     codigo: str
     nombre: str
@@ -96,7 +106,30 @@ class CrearAsignacionRequest(BaseModel):
     docente_id: int
 
 
-# --- Endpoints de Autenticación y Catálogo ---
+class CrearCarreraRequest(BaseModel):
+    codigo: str
+    nombre: str
+
+
+class CrearCoordinadorRequest(BaseModel):
+    cedula: str
+    nombres: str
+    correo: str
+    carreras_ids: List[int]
+
+
+class CambiarEstadoPeriodoRequest(BaseModel):
+    estado: str  # PLANIFICACION | ACTIVO | CERRADO
+
+
+class ToggleDisponibilidadRequest(BaseModel):
+    periodo_id: int
+    docente_id: int
+    franja_id: int
+    motivo: str = "No disponible / Gestión"
+
+
+# --- Autenticación ---
 @app.post("/api/v1/login")
 def login(datos: LoginRequest, db: Session = Depends(get_db)):
     user = (
@@ -106,15 +139,21 @@ def login(datos: LoginRequest, db: Session = Depends(get_db)):
     )
     if not user:
         raise HTTPException(status_code=401, detail="Credenciales incorrectas.")
+    carreras_asignadas = [
+        {"id": cc.carrera.id, "codigo": cc.carrera.codigo, "nombre": cc.carrera.nombre}
+        for cc in db.query(CoordinadorCarreraORM).filter(CoordinadorCarreraORM.usuario_id == user.id).all()
+    ]
     return {
         "id": user.id,
         "nombres": user.nombres,
         "correo": user.correo,
         "rol": user.rol,
         "carrera_id": user.carrera_id,
+        "carreras": carreras_asignadas,
     }
 
 
+# --- Catálogo General ---
 @app.get("/api/v1/catalogo/{periodo_id}")
 def obtener_catalogo(periodo_id: int, db: Session = Depends(get_db)):
     periodos = db.query(PeriodoORM).all()
@@ -122,16 +161,40 @@ def obtener_catalogo(periodo_id: int, db: Session = Depends(get_db)):
     paralelos = db.query(ParaleloORM).filter(ParaleloORM.periodo_id == periodo_id).all()
     asignaturas = db.query(AsignaturaORM).all()
     docentes = db.query(UsuarioORM).filter(UsuarioORM.rol == "DOCENTE").all()
+    coordinadores = db.query(UsuarioORM).filter(UsuarioORM.rol == "COORDINADOR").all()
     espacios = db.query(EspacioFisicoORM).all()
     franjas = db.query(FranjaHorariaORM).filter(FranjaHorariaORM.periodo_id == periodo_id).all()
     asignaciones = db.query(AsignacionAcademicaORM).filter(AsignacionAcademicaORM.periodo_id == periodo_id).all()
+    indisponibilidades = (
+        db.query(DocenteDisponibilidadORM)
+        .filter(
+            DocenteDisponibilidadORM.periodo_id == periodo_id,
+            DocenteDisponibilidadORM.disponible == False,  # noqa: E712
+        )
+        .all()
+    )
 
     return {
         "periodos": [{"id": p.id, "codigo": p.codigo, "estado": p.estado} for p in periodos],
         "carreras": [{"id": c.id, "codigo": c.codigo, "nombre": c.nombre} for c in carreras],
+        "coordinadores": [
+            {
+                "id": c.id,
+                "cedula": c.cedula,
+                "nombres": c.nombres,
+                "correo": c.correo,
+                "carreras": [
+                    cc.carrera.codigo
+                    for cc in db.query(CoordinadorCarreraORM).filter(CoordinadorCarreraORM.usuario_id == c.id).all()
+                ],
+            }
+            for c in coordinadores
+        ],
         "paralelos": [
             {
                 "id": p.id,
+                "carrera_id": p.carrera_id,
+                "carrera_codigo": p.carrera.codigo if p.carrera else "TI",
                 "nivel": p.nivel,
                 "codigo": p.codigo,
                 "jornada": p.jornada,
@@ -142,6 +205,7 @@ def obtener_catalogo(periodo_id: int, db: Session = Depends(get_db)):
         "asignaturas": [
             {
                 "id": a.id,
+                "carrera_id": a.carrera_id,
                 "nivel": a.nivel,
                 "codigo": a.codigo,
                 "nombre": a.nombre,
@@ -156,6 +220,7 @@ def obtener_catalogo(periodo_id: int, db: Session = Depends(get_db)):
                 "cedula": d.cedula,
                 "nombres": d.nombres,
                 "titulo": d.titulo,
+                "horas_contrato": d.horas_contrato,
                 "max_horas_docencia": d.max_horas_docencia,
             }
             for d in docentes
@@ -174,11 +239,15 @@ def obtener_catalogo(periodo_id: int, db: Session = Depends(get_db)):
             }
             for f in franjas
         ],
+        "indisponibilidades": [
+            {"id": i.id, "docente_id": i.docente_id, "franja_id": i.franja_id, "motivo": i.motivo}
+            for i in indisponibilidades
+        ],
         "asignaciones": [
             {
                 "id": asig.id,
                 "paralelo_id": asig.paralelo_id,
-                "paralelo_texto": f"Nivel {asig.paralelo.nivel} - {asig.paralelo.codigo} ({asig.paralelo.jornada})",
+                "paralelo_texto": f"[{asig.paralelo.carrera.codigo}] N{asig.paralelo.nivel}-{asig.paralelo.codigo} ({asig.paralelo.jornada})",
                 "asignatura_nombre": asig.asignatura.nombre,
                 "horas_semanales": asig.asignatura.horas_semanales,
                 "requiere_laboratorio": asig.asignatura.requiere_laboratorio,
@@ -190,12 +259,85 @@ def obtener_catalogo(periodo_id: int, db: Session = Depends(get_db)):
     }
 
 
-# --- Endpoints de Parametrización (CRUD) ---
+# --- Endpoints de Administración Multi-Carrera ---
+@app.post("/api/v1/admin/carreras")
+def crear_carrera(req: CrearCarreraRequest, db: Session = Depends(get_db)):
+    if db.query(CarreraORM).filter(CarreraORM.codigo == req.codigo.upper()).first():
+        raise HTTPException(status_code=400, detail="Ya existe una carrera con ese código.")
+    nueva = CarreraORM(codigo=req.codigo.upper(), nombre=req.nombre)
+    db.add(nueva)
+    db.commit()
+    return {"mensaje": f"Carrera {req.nombre} ({req.codigo.upper()}) creada."}
+
+
+@app.post("/api/v1/admin/coordinadores")
+def crear_coordinador(req: CrearCoordinadorRequest, db: Session = Depends(get_db)):
+    if db.query(UsuarioORM).filter((UsuarioORM.cedula == req.cedula) | (UsuarioORM.correo == req.correo)).first():
+        raise HTTPException(status_code=400, detail="Ya existe un usuario con esa cédula o correo.")
+    coord = UsuarioORM(
+        cedula=req.cedula,
+        nombres=req.nombres,
+        correo=req.correo,
+        password_hash="coord123",
+        rol="COORDINADOR",
+        carrera_id=req.carreras_ids[0] if req.carreras_ids else None,
+    )
+    db.add(coord)
+    db.flush()
+    for cid in req.carreras_ids:
+        db.add(CoordinadorCarreraORM(usuario_id=coord.id, carrera_id=cid))
+    db.commit()
+    return {"mensaje": f"Coordinador {req.nombres} creado con {len(req.carreras_ids)} carrera(s) asignada(s)."}
+
+
+@app.patch("/api/v1/admin/periodos/{periodo_id}")
+def cambiar_estado_periodo(periodo_id: int, req: CambiarEstadoPeriodoRequest, db: Session = Depends(get_db)):
+    p = db.query(PeriodoORM).filter(PeriodoORM.id == periodo_id).first()
+    if not p:
+        raise HTTPException(status_code=404, detail="Periodo no encontrado.")
+    estado_nuevo = req.estado.upper()
+    if estado_nuevo not in ("PLANIFICACION", "ACTIVO", "CERRADO"):
+        raise HTTPException(status_code=400, detail="Estado inválido.")
+    p.estado = estado_nuevo
+    db.commit()
+    return {"mensaje": f"Periodo {p.codigo} actualizado a estado {estado_nuevo}."}
+
+
+# --- Disponibilidad Horaria por Docente ---
+@app.post("/api/v1/docentes/disponibilidad/toggle")
+def toggle_disponibilidad(req: ToggleDisponibilidadRequest, db: Session = Depends(get_db)):
+    existente = (
+        db.query(DocenteDisponibilidadORM)
+        .filter(
+            DocenteDisponibilidadORM.periodo_id == req.periodo_id,
+            DocenteDisponibilidadORM.docente_id == req.docente_id,
+            DocenteDisponibilidadORM.franja_id == req.franja_id,
+        )
+        .first()
+    )
+    if existente:
+        db.delete(existente)
+        db.commit()
+        return {"mensaje": "Franja habilitada nuevamente para el docente.", "disponible": True}
+    else:
+        db.add(
+            DocenteDisponibilidadORM(
+                periodo_id=req.periodo_id,
+                docente_id=req.docente_id,
+                franja_id=req.franja_id,
+                disponible=False,
+                motivo=req.motivo,
+            )
+        )
+        db.commit()
+        return {"mensaje": "Franja bloqueada (No disponible) para el docente.", "disponible": False}
+
+
+# --- Parametrización Académica ---
 @app.post("/api/v1/docentes")
 def crear_docente(req: CrearDocenteRequest, db: Session = Depends(get_db)):
     if db.query(UsuarioORM).filter((UsuarioORM.cedula == req.cedula) | (UsuarioORM.correo == req.correo)).first():
         raise HTTPException(status_code=400, detail="Ya existe un docente con esa cédula o correo.")
-    carrera = db.query(CarreraORM).first()
     nuevo = UsuarioORM(
         cedula=req.cedula,
         nombres=req.nombres,
@@ -205,74 +347,76 @@ def crear_docente(req: CrearDocenteRequest, db: Session = Depends(get_db)):
         titulo=req.titulo,
         horas_contrato=40,
         max_horas_docencia=req.max_horas_docencia,
-        carrera_id=carrera.id if carrera else 1,
+        carrera_id=req.carrera_id,
     )
     db.add(nuevo)
     db.commit()
-    return {"mensaje": f"Docente {req.nombres} registrado correctamente."}
+    return {"mensaje": f"Docente {req.nombres} registrado (tope {req.max_horas_docencia}h/sem)."}
 
 
 @app.post("/api/v1/espacios")
 def crear_espacio(req: CrearEspacioRequest, db: Session = Depends(get_db)):
     if db.query(EspacioFisicoORM).filter(EspacioFisicoORM.codigo == req.codigo.strip()).first():
         raise HTTPException(status_code=400, detail="Ya existe un espacio físico con ese código.")
-    nuevo = EspacioFisicoORM(
-        codigo=req.codigo.strip(),
-        tipo=req.tipo.upper(),
-        capacidad=req.capacidad,
-        tiene_proyector=True,
+    db.add(
+        EspacioFisicoORM(
+            codigo=req.codigo.strip(),
+            tipo=req.tipo.upper(),
+            capacidad=req.capacidad,
+            tiene_proyector=True,
+        )
     )
-    db.add(nuevo)
     db.commit()
     return {"mensaje": f"Espacio {req.codigo} ({req.tipo}) creado."}
 
 
 @app.post("/api/v1/paralelos")
 def crear_paralelo(req: CrearParaleloRequest, db: Session = Depends(get_db)):
-    carrera = db.query(CarreraORM).first()
-    nuevo = ParaleloORM(
-        carrera_id=carrera.id if carrera else 1,
-        periodo_id=req.periodo_id,
-        nivel=req.nivel,
-        codigo=req.codigo.upper(),
-        jornada=req.jornada.upper(),
-        num_estudiantes=req.num_estudiantes,
+    db.add(
+        ParaleloORM(
+            carrera_id=req.carrera_id,
+            periodo_id=req.periodo_id,
+            nivel=req.nivel,
+            codigo=req.codigo.upper(),
+            jornada=req.jornada.upper(),
+            num_estudiantes=req.num_estudiantes,
+        )
     )
-    db.add(nuevo)
     db.commit()
     return {"mensaje": f"Paralelo Nivel {req.nivel} - {req.codigo.upper()} creado."}
 
 
 @app.post("/api/v1/asignaturas")
 def crear_asignatura(req: CrearAsignaturaRequest, db: Session = Depends(get_db)):
-    carrera = db.query(CarreraORM).first()
-    nueva = AsignaturaORM(
-        carrera_id=carrera.id if carrera else 1,
-        nivel=req.nivel,
-        codigo=req.codigo.upper(),
-        nombre=req.nombre,
-        horas_semanales=req.horas_semanales,
-        requiere_laboratorio=req.requiere_laboratorio,
+    db.add(
+        AsignaturaORM(
+            carrera_id=req.carrera_id,
+            nivel=req.nivel,
+            codigo=req.codigo.upper(),
+            nombre=req.nombre,
+            horas_semanales=req.horas_semanales,
+            requiere_laboratorio=req.requiere_laboratorio,
+        )
     )
-    db.add(nueva)
     db.commit()
     return {"mensaje": f"Asignatura {req.nombre} registrada."}
 
 
 @app.post("/api/v1/asignaciones")
 def crear_asignacion(req: CrearAsignacionRequest, db: Session = Depends(get_db)):
-    nueva = AsignacionAcademicaORM(
-        periodo_id=req.periodo_id,
-        paralelo_id=req.paralelo_id,
-        asignatura_id=req.asignatura_id,
-        docente_id=req.docente_id,
+    db.add(
+        AsignacionAcademicaORM(
+            periodo_id=req.periodo_id,
+            paralelo_id=req.paralelo_id,
+            asignatura_id=req.asignatura_id,
+            docente_id=req.docente_id,
+        )
     )
-    db.add(nueva)
     db.commit()
     return {"mensaje": "Carga académica asignada al paralelo."}
 
 
-# --- Endpoints Excel (Adapter) ---
+# --- Excel Adapter (Importación + Exportación SICSE) ---
 @app.get("/api/v1/excel/plantilla")
 def descargar_plantilla_excel():
     stream = ExcelSighaAdapter.generar_plantilla_excel()
@@ -297,7 +441,22 @@ async def importar_excel(periodo_id: int, archivo: UploadFile = File(...), db: S
         raise HTTPException(status_code=400, detail=f"Error leyendo el Excel: {str(e)}")
 
 
-# --- Endpoints de Horarios y Generación ---
+@app.get("/api/v1/excel/exportar/{periodo_id}")
+def exportar_horarios_excel(periodo_id: int, db: Session = Depends(get_db)):
+    repo = RepositorioHorariosSQL(db)
+    periodo = repo.obtener_periodo(periodo_id)
+    if not periodo:
+        raise HTTPException(status_code=404, detail="Periodo no encontrado.")
+    bloques = repo.listar_bloques_periodo(periodo_id)
+    stream = ExcelSighaAdapter.exportar_horarios_excel(periodo.codigo, bloques)
+    return StreamingResponse(
+        stream,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f"attachment; filename=horarios_SICSE_{periodo.codigo}.xlsx"},
+    )
+
+
+# --- Horarios, Generación CP-SAT, Candados y Drag & Drop ---
 @app.get("/api/v1/horarios/{periodo_id}")
 def listar_horarios(periodo_id: int, db: Session = Depends(get_db)):
     bloques = db.query(BloqueHorarioORM).filter(BloqueHorarioORM.periodo_id == periodo_id).all()
@@ -306,6 +465,7 @@ def listar_horarios(periodo_id: int, db: Session = Depends(get_db)):
             "id": b.id,
             "periodo_id": b.periodo_id,
             "asignacion_id": b.asignacion_id,
+            "carrera_codigo": b.asignacion.paralelo.carrera.codigo if b.asignacion.paralelo.carrera else "TI",
             "nivel": b.asignacion.paralelo.nivel,
             "paralelo_id": b.paralelo_id,
             "paralelo_codigo": b.asignacion.paralelo.codigo,
@@ -376,9 +536,65 @@ def asignar_manual(req: AsignarManualRequest, db: Session = Depends(get_db)):
             espacio=repo._map_espacio(espacio_orm),
             fijado=req.fijado_manualmente,
         )
-        return {"mensaje": "Bloque asignado correctamente.", "id": bloque.id}
+        return {"mensaje": "Bloque fijado correctamente.", "id": bloque.id}
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.put("/api/v1/horarios/{bloque_id}/mover")
+def mover_bloque_drag_drop(bloque_id: int, req: MoverBloqueRequest, db: Session = Depends(get_db)):
+    bloque_orm = db.query(BloqueHorarioORM).filter(BloqueHorarioORM.id == bloque_id).first()
+    if not bloque_orm:
+        raise HTTPException(status_code=404, detail="Bloque no encontrado.")
+
+    repo = RepositorioHorariosSQL(db)
+    periodo = repo.obtener_periodo(bloque_orm.periodo_id)
+    nueva_franja_orm = db.query(FranjaHorariaORM).filter(FranjaHorariaORM.id == req.nueva_franja_id).first()
+    espacio_id = req.nuevo_espacio_id if req.nuevo_espacio_id is not None else bloque_orm.espacio_id
+    nuevo_espacio_orm = (
+        db.query(EspacioFisicoORM).filter(EspacioFisicoORM.id == espacio_id).first()
+        if espacio_id
+        else None
+    )
+    if not nueva_franja_orm:
+        raise HTTPException(status_code=404, detail="Franja destino no válida.")
+
+    facade = SighaSchedulingFacade(repo, CPSATGeneradorStrategy(), [BitacoraConsolaObserver()])
+    try:
+        # Validar la nueva posición excluyendo el propio bloque antes de moverlo
+        from app.application.validators.cadena import ContextoValidacion, construir_cadena_validacion
+        from app.domain.entities.modelos import BloqueHorario
+
+        existentes = [b for b in repo.listar_bloques_periodo(periodo.id) if b.id != bloque_id]
+        candidato = BloqueHorario(
+            id=bloque_id,
+            periodo_id=periodo.id,
+            asignacion=repo.map_asignacion(bloque_orm.asignacion),
+            franja=repo._map_franja(nueva_franja_orm),
+            espacio=repo._map_espacio(nuevo_espacio_orm),
+            fijado_manualmente=True,
+        )
+        ctx = ContextoValidacion(periodo, candidato, existentes, repo.listar_indisponibilidades(periodo.id))
+        construir_cadena_validacion().validar(ctx)
+
+        bloque_orm.franja_id = nueva_franja_orm.id
+        bloque_orm.espacio_id = nuevo_espacio_orm.id if nuevo_espacio_orm else None
+        bloque_orm.fijado_manualmente = True
+        db.commit()
+        return {"mensaje": "Bloque movido y fijado con candado sin cruces."}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.patch("/api/v1/horarios/{bloque_id}/candado")
+def toggle_candado_bloque(bloque_id: int, db: Session = Depends(get_db)):
+    bloque = db.query(BloqueHorarioORM).filter(BloqueHorarioORM.id == bloque_id).first()
+    if not bloque:
+        raise HTTPException(status_code=404, detail="Bloque no encontrado.")
+    bloque.fijado_manualmente = not bloque.fijado_manualmente
+    db.commit()
+    estado = "fijado con candado" if bloque.fijado_manualmente else "liberado para autogeneración"
+    return {"mensaje": f"Bloque {estado}.", "fijado_manualmente": bloque.fijado_manualmente}
 
 
 @app.delete("/api/v1/horarios/{bloque_id}")
