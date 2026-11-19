@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import React, { useEffect, useState } from "react";
 import {
@@ -664,7 +664,7 @@ export default function SighaApp() {
 
         {/* ALERTAS */}
         {mensajeOk && (
-          <div className="mb-4 p-3.5 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-900 text-sm flex items-center justify-between shadow-sm no-print">
+          <div className="fixed top-5 right-5 z-50 max-w-md w-full p-4 rounded-xl bg-emerald-50 border border-emerald-400 text-emerald-950 text-sm flex items-center justify-between gap-3 shadow-lg no-print">
             <div className="flex items-center gap-2 font-medium">
               <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
               <span>{mensajeOk}</span>
@@ -673,7 +673,7 @@ export default function SighaApp() {
           </div>
         )}
         {mensajeError && (
-          <div className="mb-4 p-3.5 rounded-xl bg-red-50 border border-red-300 text-red-900 text-sm flex items-center justify-between shadow-sm no-print">
+          <div className="fixed top-5 right-5 z-50 max-w-md w-full p-4 rounded-xl bg-red-50 border border-red-400 text-red-950 text-sm flex items-center justify-between gap-3 shadow-lg no-print">
             <div className="flex items-center gap-2 font-medium">
               <AlertCircle className="w-5 h-5 text-red-600 shrink-0" />
               <span>{mensajeError}</span>

@@ -262,12 +262,16 @@ def obtener_catalogo(periodo_id: int, db: Session = Depends(get_db)):
 # --- Endpoints de Administración Multi-Carrera ---
 @app.post("/api/v1/admin/carreras")
 def crear_carrera(req: CrearCarreraRequest, db: Session = Depends(get_db)):
-    if db.query(CarreraORM).filter(CarreraORM.codigo == req.codigo.upper()).first():
-        raise HTTPException(status_code=400, detail="Ya existe una carrera con ese código.")
-    nueva = CarreraORM(codigo=req.codigo.upper(), nombre=req.nombre)
+    cod = req.codigo.strip().upper()
+    nom = req.nombre.strip()
+    if not cod or not nom:
+        raise HTTPException(status_code=400, detail="El código y nombre de la carrera son obligatorios.")
+    if db.query(CarreraORM).filter((CarreraORM.codigo == cod) | (CarreraORM.nombre.ilike(nom))).first():
+        raise HTTPException(status_code=400, detail="Ya existe una carrera con ese código o nombre.")
+    nueva = CarreraORM(codigo=cod, nombre=nom)
     db.add(nueva)
     db.commit()
-    return {"mensaje": f"Carrera {req.nombre} ({req.codigo.upper()}) creada."}
+    return {"mensaje": f"Carrera {nom} ({cod}) creada."}
 
 
 @app.post("/api/v1/admin/coordinadores")
@@ -336,22 +340,24 @@ def toggle_disponibilidad(req: ToggleDisponibilidadRequest, db: Session = Depend
 # --- Parametrización Académica ---
 @app.post("/api/v1/docentes")
 def crear_docente(req: CrearDocenteRequest, db: Session = Depends(get_db)):
-    if db.query(UsuarioORM).filter((UsuarioORM.cedula == req.cedula) | (UsuarioORM.correo == req.correo)).first():
+    if req.max_horas_docencia < 1 or req.max_horas_docencia > 40:
+        raise HTTPException(status_code=400, detail="El tope de horas semanales debe estar entre 1 y 40.")
+    if db.query(UsuarioORM).filter((UsuarioORM.cedula == req.cedula.strip()) | (UsuarioORM.correo == req.correo.strip())).first():
         raise HTTPException(status_code=400, detail="Ya existe un docente con esa cédula o correo.")
     nuevo = UsuarioORM(
-        cedula=req.cedula,
-        nombres=req.nombres,
-        correo=req.correo,
+        cedula=req.cedula.strip(),
+        nombres=req.nombres.strip(),
+        correo=req.correo.strip(),
         password_hash="doc123",
         rol="DOCENTE",
-        titulo=req.titulo,
+        titulo=req.titulo.strip(),
         horas_contrato=40,
         max_horas_docencia=req.max_horas_docencia,
         carrera_id=req.carrera_id,
     )
     db.add(nuevo)
     db.commit()
-    return {"mensaje": f"Docente {req.nombres} registrado (tope {req.max_horas_docencia}h/sem)."}
+    return {"mensaje": f"Docente {req.nombres.strip()} registrado (tope {req.max_horas_docencia}h/sem)."}
 
 
 @app.post("/api/v1/espacios")
@@ -372,38 +378,97 @@ def crear_espacio(req: CrearEspacioRequest, db: Session = Depends(get_db)):
 
 @app.post("/api/v1/paralelos")
 def crear_paralelo(req: CrearParaleloRequest, db: Session = Depends(get_db)):
+    cod = req.codigo.strip().upper()
+    jor = req.jornada.strip().upper()
+    if not cod or req.nivel < 1 or req.num_estudiantes < 1:
+        raise HTTPException(status_code=400, detail="Código, nivel y número de estudiantes deben ser válidos.")
+    existe_par = (
+        db.query(ParaleloORM)
+        .filter(
+            ParaleloORM.periodo_id == req.periodo_id,
+            ParaleloORM.carrera_id == req.carrera_id,
+            ParaleloORM.nivel == req.nivel,
+            ParaleloORM.codigo == cod,
+            ParaleloORM.jornada == jor,
+        )
+        .first()
+    )
+    if existe_par:
+        raise HTTPException(status_code=400, detail=f"Ya existe el paralelo Nivel {req.nivel}-{cod} ({jor}) en este periodo.")
     db.add(
         ParaleloORM(
             carrera_id=req.carrera_id,
             periodo_id=req.periodo_id,
             nivel=req.nivel,
-            codigo=req.codigo.upper(),
-            jornada=req.jornada.upper(),
+            codigo=cod,
+            jornada=jor,
             num_estudiantes=req.num_estudiantes,
         )
     )
     db.commit()
-    return {"mensaje": f"Paralelo Nivel {req.nivel} - {req.codigo.upper()} creado."}
+    return {"mensaje": f"Paralelo Nivel {req.nivel} - {cod} ({jor}) creado."}
 
 
 @app.post("/api/v1/asignaturas")
 def crear_asignatura(req: CrearAsignaturaRequest, db: Session = Depends(get_db)):
+    cod = req.codigo.strip().upper()
+    nom = req.nombre.strip()
+    if not cod or not nom or req.nivel < 1:
+        raise HTTPException(status_code=400, detail="Código, nombre y nivel son obligatorios.")
+    if req.horas_semanales < 1 or req.horas_semanales > 20:
+        raise HTTPException(status_code=400, detail="Las horas semanales deben estar entre 1 y 20.")
+    existe_asig = (
+        db.query(AsignaturaORM)
+        .filter(
+            AsignaturaORM.carrera_id == req.carrera_id,
+            (AsignaturaORM.codigo == cod) | (AsignaturaORM.nombre.ilike(nom)),
+        )
+        .first()
+    )
+    if existe_asig:
+        raise HTTPException(status_code=400, detail="Ya existe una asignatura con ese código o nombre en esta carrera.")
     db.add(
         AsignaturaORM(
             carrera_id=req.carrera_id,
             nivel=req.nivel,
-            codigo=req.codigo.upper(),
-            nombre=req.nombre,
+            codigo=cod,
+            nombre=nom,
             horas_semanales=req.horas_semanales,
             requiere_laboratorio=req.requiere_laboratorio,
         )
     )
     db.commit()
-    return {"mensaje": f"Asignatura {req.nombre} registrada."}
+    return {"mensaje": f"Asignatura {nom} registrada."}
 
 
 @app.post("/api/v1/asignaciones")
 def crear_asignacion(req: CrearAsignacionRequest, db: Session = Depends(get_db)):
+    existe_carga = (
+        db.query(AsignacionAcademicaORM)
+        .filter(
+            AsignacionAcademicaORM.periodo_id == req.periodo_id,
+            AsignacionAcademicaORM.paralelo_id == req.paralelo_id,
+            AsignacionAcademicaORM.asignatura_id == req.asignatura_id,
+        )
+        .first()
+    )
+    if existe_carga:
+        raise HTTPException(status_code=400, detail="Esta asignatura ya está asignada a este paralelo en el periodo actual.")
+    docente = db.query(UsuarioORM).filter(UsuarioORM.id == req.docente_id).first()
+    asig = db.query(AsignaturaORM).filter(AsignaturaORM.id == req.asignatura_id).first()
+    if not docente or not asig:
+        raise HTTPException(status_code=404, detail="Docente o asignatura no encontrados.")
+    cargas_doc = (
+        db.query(AsignacionAcademicaORM)
+        .filter(AsignacionAcademicaORM.periodo_id == req.periodo_id, AsignacionAcademicaORM.docente_id == req.docente_id)
+        .all()
+    )
+    horas_actuales = sum(c.asignatura.horas_semanales for c in cargas_doc if c.asignatura)
+    if horas_actuales + asig.horas_semanales > docente.max_horas_docencia:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Tope excedido: {docente.nombres} ya tiene {horas_actuales}h y esta materia suma {asig.horas_semanales}h (máximo {docente.max_horas_docencia}h).",
+        )
     db.add(
         AsignacionAcademicaORM(
             periodo_id=req.periodo_id,
