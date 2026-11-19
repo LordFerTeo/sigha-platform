@@ -1,149 +1,181 @@
-﻿from dataclasses import dataclass, field
-from typing import List, Optional
-from .enums import (
-    RolUsuario,
+﻿from typing import Optional
+from app.domain.entities.enums import (
     EstadoPeriodo,
     Jornada,
-    TipoEspacio,
     ModalidadAsignatura,
+    RolUsuario,
+    TipoEspacio,
 )
 
 
-@dataclass
 class PeriodoAcademico:
-    id: Optional[int]
-    codigo: str  # Ej: "2026-2"
-    estado: EstadoPeriodo = EstadoPeriodo.PLANIFICACION
+    def __init__(self, id: int, codigo: str, estado: EstadoPeriodo):
+        self.id = id
+        self.codigo = codigo
+        self.estado = estado
 
     def permite_edicion(self) -> bool:
-        return self.estado in (EstadoPeriodo.PLANIFICACION, EstadoPeriodo.ACTIVO)
+        return self.estado in (EstadoPeriodo.ACTIVO, EstadoPeriodo.PLANIFICACION)
 
 
-@dataclass
-class Carrera:
-    id: Optional[int]
-    codigo: str  # Ej: "TI"
-    nombre: str  # Ej: "Tecnologías de la Información"
-
-
-@dataclass
 class Usuario:
-    id: Optional[int]
-    cedula: str
-    nombres: str
-    correo: str
-    rol: RolUsuario
-    carreras_asignadas: List[int] = field(default_factory=list)
-
-
-class Docente(Usuario):
-    """Separa horas de contrato (40h) de horas reales máximas en aula (20h por defecto)."""
-
     def __init__(
         self,
-        id: Optional[int],
+        id: int,
         cedula: str,
         nombres: str,
         correo: str,
-        titulo: str,
+        rol: RolUsuario,
+    ):
+        self.id = id
+        self.cedula = cedula
+        self.nombres = nombres
+        self.correo = correo
+        self.rol = rol
+
+
+class Docente(Usuario):
+    """Herencia y Encapsulamiento (POO): protege el tope real de horas de docencia en aula."""
+
+    def __init__(
+        self,
+        id: int,
+        cedula: str,
+        nombres: str,
+        correo: str,
+        rol: RolUsuario,
+        titulo: str = "Ing.",
         horas_contrato: int = 40,
         max_horas_docencia: int = 20,
-        carreras_asignadas: Optional[List[int]] = None,
     ):
-        super().__init__(
-            id=id,
-            cedula=cedula,
-            nombres=nombres,
-            correo=correo,
-            rol=RolUsuario.DOCENTE,
-            carreras_asignadas=carreras_asignadas or [],
-        )
+        super().__init__(id, cedula, nombres, correo, rol)
         self.titulo = titulo
         self.horas_contrato = horas_contrato
-        self._max_horas_docencia = max_horas_docencia
-        self.horas_asignadas_actuales = 0
+        self._max_horas_docencia = 20
+        self.max_horas_docencia = max_horas_docencia
 
     @property
     def max_horas_docencia(self) -> int:
         return self._max_horas_docencia
 
     @max_horas_docencia.setter
-    def max_horas_docencia(self, valor: int):
-        if not (1 <= valor <= self.horas_contrato):
-            raise ValueError("Las horas de docencia deben estar entre 1 y las horas de contrato.")
+    def max_horas_docencia(self, valor: int) -> None:
+        if valor <= 0 or valor > self.horas_contrato:
+            raise ValueError(
+                f"El tope de docencia ({valor}h) debe ser mayor a 0 y no superar el contrato ({self.horas_contrato}h)."
+            )
         self._max_horas_docencia = valor
 
-    def puede_asumir_horas(self, horas_nuevas: int) -> bool:
-        return (self.horas_asignadas_actuales + horas_nuevas) <= self._max_horas_docencia
 
-
-@dataclass
 class EspacioFisico:
-    id: Optional[int]
-    codigo: str  # Ej: "Lab-204" o "Aula-101"
-    tipo: TipoEspacio
-    capacidad: int
-    tiene_proyector: bool = True
+    def __init__(
+        self,
+        id: int,
+        codigo: str,
+        tipo: TipoEspacio,
+        capacidad: int,
+        tiene_proyector: bool = True,
+    ):
+        self.id = id
+        self.codigo = codigo
+        self.tipo = tipo
+        self.capacidad = capacidad
+        self.tiene_proyector = tiene_proyector
 
-    def soporta_grupo(self, num_estudiantes: int, requiere_lab: bool) -> bool:
-        if num_estudiantes > self.capacidad:
-            return False
-        if requiere_lab and self.tipo != TipoEspacio.LABORATORIO:
-            return False
-        return True
 
-
-@dataclass
 class Paralelo:
-    id: Optional[int]
-    carrera_id: int
-    periodo_id: int
-    nivel: int  # 1 al 9
-    codigo: str  # Ej: "A", "B"
-    jornada: Jornada
-    num_estudiantes: int
+    def __init__(
+        self,
+        id: int,
+        carrera_id: int,
+        periodo_id: int,
+        nivel: int,
+        codigo: str,
+        jornada: Jornada,
+        num_estudiantes: int,
+    ):
+        self.id = id
+        self.carrera_id = carrera_id
+        self.periodo_id = periodo_id
+        self.nivel = nivel
+        self.codigo = codigo
+        self.jornada = jornada
+        self.num_estudiantes = num_estudiantes
 
 
-@dataclass
 class Asignatura:
-    id: Optional[int]
-    carrera_id: int
-    nivel: int
-    codigo: str  # Ej: "TI-301"
-    nombre: str
-    horas_semanales: int
-    requiere_laboratorio: bool = False
-    modalidad: ModalidadAsignatura = ModalidadAsignatura.PRESENCIAL
-    duracion_bloque: int = 2
+    def __init__(
+        self,
+        id: int,
+        carrera_id: int,
+        nivel: int,
+        codigo: str,
+        nombre: str,
+        horas_semanales: int,
+        requiere_laboratorio: bool = False,
+        modalidad: ModalidadAsignatura = ModalidadAsignatura.PRESENCIAL,
+        duracion_bloque: int = 2,
+    ):
+        self.id = id
+        self.carrera_id = carrera_id
+        self.nivel = nivel
+        self.codigo = codigo
+        self.nombre = nombre
+        self.horas_semanales = horas_semanales
+        self.requiere_laboratorio = requiere_laboratorio
+        self.modalidad = modalidad
+        self.duracion_bloque = duracion_bloque
 
 
-@dataclass
 class FranjaHoraria:
-    id: Optional[int]
-    periodo_id: int
-    jornada: Jornada
-    dia_semana: int  # 1=Lunes ... 5=Viernes
-    hora_inicio: str  # "08:00"
-    hora_fin: str  # "10:00"
-    duracion_horas: int = 2
+    def __init__(
+        self,
+        id: int,
+        periodo_id: int,
+        jornada: Jornada,
+        dia_semana: int,
+        hora_inicio: str,
+        hora_fin: str,
+        duracion_horas: int = 2,
+    ):
+        self.id = id
+        self.periodo_id = periodo_id
+        self.jornada = jornada
+        self.dia_semana = dia_semana
+        self.hora_inicio = hora_inicio
+        self.hora_fin = hora_fin
+        self.duracion_horas = duracion_horas
 
 
-@dataclass
 class AsignacionAcademica:
-    """Define qué docente dicta qué asignatura en qué paralelo."""
-    id: Optional[int]
-    periodo_id: int
-    paralelo: Paralelo
-    asignatura: Asignatura
-    docente: Docente
+    def __init__(
+        self,
+        id: int,
+        periodo_id: int,
+        paralelo: Paralelo,
+        asignatura: Asignatura,
+        docente: Docente,
+    ):
+        self.id = id
+        self.periodo_id = periodo_id
+        self.paralelo = paralelo
+        self.asignatura = asignatura
+        self.docente = docente
 
 
-@dataclass
 class BloqueHorario:
-    """Unidad final generada en la matriz semanal."""
-    id: Optional[int]
-    periodo_id: int
-    asignacion: AsignacionAcademica
-    franja: FranjaHoraria
-    espacio: Optional[EspacioFisico]
-    fijado_manualmente: bool = False
+    def __init__(
+        self,
+        id: Optional[int],
+        periodo_id: int,
+        asignacion: AsignacionAcademica,
+        franja: FranjaHoraria,
+        espacio: Optional[EspacioFisico],
+        fijado_manualmente: bool = False,
+    ):
+        self.id = id
+        self.periodo_id = periodo_id
+        self.asignacion = asignacion
+        self.franja = franja
+        self.espacio = espacio
+        self.fijado_manualmente = fijado_manualmente
