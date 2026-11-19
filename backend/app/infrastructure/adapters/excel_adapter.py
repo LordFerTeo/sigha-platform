@@ -250,7 +250,7 @@ class ExcelSighaAdapter:
                 periodo_codigo,
                 b.asignacion.paralelo.nivel,
                 b.asignacion.paralelo.codigo,
-                b.franja.jornada.value,
+                getattr(b.franja.jornada, "value", str(b.franja.jornada)),
                 b.asignacion.asignatura.codigo,
                 b.asignacion.asignatura.nombre,
                 b.asignacion.docente.nombres,

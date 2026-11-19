@@ -507,7 +507,7 @@ async def importar_excel(periodo_id: int, archivo: UploadFile = File(...), db: S
 
 
 @app.get("/api/v1/excel/exportar/{periodo_id}")
-def exportar_horarios_excel(periodo_id: int, db: Session = Depends(get_db)):
+def exportar_horarios_excel(periodo_id: int, docente_id: int | None = None, db: Session = Depends(get_db)):
     repo = RepositorioHorariosSQL(db)
     periodo = repo.obtener_periodo(periodo_id)
     if not periodo:

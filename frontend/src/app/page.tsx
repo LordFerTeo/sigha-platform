@@ -1057,7 +1057,7 @@ export default function SighaApp() {
                   <input placeholder="Correo institucional" value={formDoc.correo} onChange={(e) => setFormDoc({ ...formDoc, correo: e.target.value })} className="p-2 border rounded-lg" />
                   <div className="flex items-center gap-1">
                     <span className="text-slate-500">Tope h/sem:</span>
-                    <input type="number" value={formDoc.max_horas_docencia} onChange={(e) => setFormDoc({ ...formDoc, max_horas_docencia: Number(e.target.value) })} className="p-2 border rounded-lg w-full" />
+                    <input type="number" min={1} max={40} value={formDoc.max_horas_docencia || ""} onChange={(e) => setFormDoc({ ...formDoc, max_horas_docencia: e.target.value === "" ? 0 : Number(e.target.value) })} className="p-2 border rounded-lg w-full" />
                   </div>
                 </div>
                 <button
