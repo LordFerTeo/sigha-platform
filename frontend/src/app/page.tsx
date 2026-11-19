@@ -167,6 +167,7 @@ export default function SighaApp() {
   const [mensajeOk, setMensajeOk] = useState<string | null>(null);
   const [mensajeError, setMensajeError] = useState<string | null>(null);
   const [modalManual, setModalManual] = useState(false);
+  const [errorModal, setErrorModal] = useState<string | null>(null);
   const [bloqueArrastrado, setBloqueArrastrado] = useState<BloqueHorario | null>(null);
 
   // Formularios
@@ -284,6 +285,7 @@ export default function SighaApp() {
 
   const guardarBloqueManual = async (e: React.FormEvent) => {
     e.preventDefault();
+    setErrorModal(null);
     limpiarAlertas();
     try {
       const res = await fetch(`${API_URL}/horarios/manual`, {
@@ -303,7 +305,7 @@ export default function SighaApp() {
       setModalManual(false);
       await cargarDatos(periodoId);
     } catch (e: any) {
-      setMensajeError(e.message);
+      setErrorModal(e.message);
     }
   };
 
