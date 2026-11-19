@@ -1279,33 +1279,62 @@ export default function SighaApp() {
 
       {/* MODAL DE ASIGNACIÓN MANUAL */}
       {modalManual && (
-        <div className="fixed inset-0 bg-black/60 flex items-center justify-center p-4 z-50 no-print">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl">
-            <h3 className="font-bold text-base mb-1">Fijar Bloque Manual (Con Candado)</h3>
+        <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4 z-50 no-print">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200">
+            <div className="flex items-center justify-between mb-1">
+              <h3 className="font-bold text-base text-slate-900">Fijar Bloque Manual (Con Candado)</h3>
+              <button
+                type="button"
+                onClick={() => {
+                  setModalManual(false);
+                  setErrorModal(null);
+                }}
+                className="text-slate-400 hover:text-slate-700 text-sm font-bold cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
             <p className="text-xs text-slate-500 mb-4">
-              La cadena de validación verificará periodo activo, disponibilidad docente, jornada, laboratorio/aforo, tope 20h y cero cruces.
+              Verifica disponibilidad docente, jornada del paralelo, laboratorio/aforo, tope 20h y cero cruces.
             </p>
-            <form onSubmit={guardarBloqueManual} className="space-y-3 text-xs">
+
+            {errorModal && (
+              <div className="mb-4 p-3.5 rounded-xl bg-red-50 border border-red-300 text-red-900 text-xs flex items-start gap-2.5">
+                <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-bold text-red-800">No se puede asignar este bloque</p>
+                  <p className="mt-0.5 leading-relaxed">{errorModal}</p>
+                </div>
+              </div>
+            )}
+
+            <form onSubmit={guardarBloqueManual} className="space-y-3.5 text-xs">
               <div>
-                <label className="block font-bold mb-1">Asignación (Paralelo · Materia · Docente)</label>
+                <label className="block font-bold text-slate-700 mb-1">Asignación (Paralelo · Materia · Docente)</label>
                 <select
                   value={formManual.asignacion_id}
-                  onChange={(e) => setFormManual({ ...formManual, asignacion_id: Number(e.target.value) })}
-                  className="w-full p-2.5 border rounded-lg"
+                  onChange={(e) => {
+                    setErrorModal(null);
+                    setFormManual({ ...formManual, asignacion_id: Number(e.target.value) });
+                  }}
+                  className="w-full p-2.5 border border-slate-300 rounded-lg bg-slate-50 font-medium"
                 >
                   {asignaciones.map((a) => (
                     <option key={a.id} value={a.id}>
-                      {a.paralelo_texto} — {a.asignatura_nombre} ({a.docente_nombre})
+                      {a.paralelo_texto} — {a.asignatura_nombre} {a.requiere_laboratorio ? "[Req. LAB]" : "[AULA]"} ({a.docente_nombre})
                     </option>
                   ))}
                 </select>
               </div>
               <div>
-                <label className="block font-bold mb-1">Día y Franja Horaria</label>
+                <label className="block font-bold text-slate-700 mb-1">Día y Franja Horaria</label>
                 <select
                   value={formManual.franja_id}
-                  onChange={(e) => setFormManual({ ...formManual, franja_id: Number(e.target.value) })}
-                  className="w-full p-2.5 border rounded-lg"
+                  onChange={(e) => {
+                    setErrorModal(null);
+                    setFormManual({ ...formManual, franja_id: Number(e.target.value) });
+                  }}
+                  className="w-full p-2.5 border border-slate-300 rounded-lg bg-slate-50 font-medium"
                 >
                   {franjas.map((f) => (
                     <option key={f.id} value={f.id}>
@@ -1315,30 +1344,36 @@ export default function SighaApp() {
                 </select>
               </div>
               <div>
-                <label className="block font-bold mb-1">Aula o Laboratorio</label>
+                <label className="block font-bold text-slate-700 mb-1">Aula o Laboratorio</label>
                 <select
                   value={formManual.espacio_id}
-                  onChange={(e) => setFormManual({ ...formManual, espacio_id: Number(e.target.value) })}
-                  className="w-full p-2.5 border rounded-lg"
+                  onChange={(e) => {
+                    setErrorModal(null);
+                    setFormManual({ ...formManual, espacio_id: Number(e.target.value) });
+                  }}
+                  className="w-full p-2.5 border border-slate-300 rounded-lg bg-slate-50 font-medium"
                 >
                   {espacios.map((e) => (
                     <option key={e.id} value={e.id}>
-                      {e.codigo} ({e.tipo} · Aforo {e.capacidad})
+                      {e.codigo} — {e.tipo} (Aforo: {e.capacidad} est.)
                     </option>
                   ))}
                 </select>
               </div>
-              <div className="flex justify-end gap-2 pt-3">
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
                 <button
                   type="button"
-                  onClick={() => setModalManual(false)}
-                  className="px-4 py-2 rounded-lg border border-slate-300 font-semibold cursor-pointer"
+                  onClick={() => {
+                    setModalManual(false);
+                    setErrorModal(null);
+                  }}
+                  className="px-4 py-2 rounded-lg border border-slate-300 text-slate-700 font-semibold hover:bg-slate-50 cursor-pointer"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-lg bg-indigo-600 text-white font-bold hover:bg-indigo-700 cursor-pointer"
+                  className="px-4 py-2 rounded-lg bg-indigo-600 text-white font-bold hover:bg-indigo-700 shadow-sm cursor-pointer"
                 >
                   Validar y Fijar Bloque
                 </button>
