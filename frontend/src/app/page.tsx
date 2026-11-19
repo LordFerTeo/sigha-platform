@@ -1052,9 +1052,9 @@ export default function SighaApp() {
                   <Users className="w-4 h-4 text-indigo-600" /> Registrar Docente (Tope Real de Docencia)
                 </h4>
                 <div className="grid grid-cols-2 gap-2.5 text-xs">
-                  <input placeholder="Cédula" value={formDoc.cedula} onChange={(e) => setFormDoc({ ...formDoc, cedula: e.target.value })} className="p-2 border rounded-lg" />
+                  <input placeholder="Cédula (10 dígitos)" maxLength={10} inputMode="numeric" value={formDoc.cedula} onChange={(e) => setFormDoc({ ...formDoc, cedula: e.target.value.replace(/\D/g, "").slice(0, 10) })} className="p-2 border rounded-lg" />
                   <input placeholder="Nombres completos" value={formDoc.nombres} onChange={(e) => setFormDoc({ ...formDoc, nombres: e.target.value })} className="p-2 border rounded-lg" />
-                  <input placeholder="Correo institucional" value={formDoc.correo} onChange={(e) => setFormDoc({ ...formDoc, correo: e.target.value })} className="p-2 border rounded-lg" />
+                  <input type="email" placeholder="Correo institucional" value={formDoc.correo} onChange={(e) => setFormDoc({ ...formDoc, correo: e.target.value.trim() })} className="p-2 border rounded-lg" />
                   <div className="flex items-center gap-1">
                     <span className="text-slate-500">Tope h/sem:</span>
                     <input type="number" min={1} max={40} value={formDoc.max_horas_docencia || ""} onChange={(e) => setFormDoc({ ...formDoc, max_horas_docencia: e.target.value === "" ? 0 : Number(e.target.value) })} className="p-2 border rounded-lg w-full" />
@@ -1201,7 +1201,7 @@ export default function SighaApp() {
                   <UserCheck className="w-4 h-4 text-purple-600" /> Crear Coordinador y Asignar Múltiples Carreras
                 </h4>
                 <div className="grid grid-cols-2 gap-2 text-xs">
-                  <input placeholder="Cédula" value={formCoord.cedula} onChange={(e) => setFormCoord({ ...formCoord, cedula: e.target.value })} className="p-2 border rounded-lg" />
+                  <input placeholder="Cédula" value={formCoord.cedula} maxLength={10} inputMode="numeric" onChange={(e) => setFormCoord({ ...formCoord, cedula: e.target.value.replace(/\D/g, "").slice(0, 10) })} className="p-2 border rounded-lg" />
                   <input placeholder="Nombres completos" value={formCoord.nombres} onChange={(e) => setFormCoord({ ...formCoord, nombres: e.target.value })} className="p-2 border rounded-lg" />
                   <input placeholder="Correo institucional" value={formCoord.correo} onChange={(e) => setFormCoord({ ...formCoord, correo: e.target.value })} className="p-2 border rounded-lg col-span-2" />
                 </div>
