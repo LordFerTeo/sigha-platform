@@ -6,7 +6,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from app.application.facades.sigha_facade import SighaSchedulingFacade
+from app.application.factories.sigha_factory import ConfiguracionSistema, SighaSchedulingFactory
 from app.application.observers.notificadores import BitacoraConsolaObserver
 from app.application.strategies.cpsat_generador import CPSATGeneradorStrategy
 from app.infrastructure.adapters.excel_adapter import ExcelSighaAdapter
@@ -1680,7 +1680,7 @@ def generar_horarios(
     if not periodo:
         raise HTTPException(status_code=404, detail="Periodo académico no encontrado.")
 
-    facade = SighaSchedulingFacade(repo, CPSATGeneradorStrategy(), [BitacoraConsolaObserver()])
+    facade = SighaSchedulingFactory.crear_facade(db)
     try:
         generados = facade.generar_horarios_automaticos(
             periodo=periodo,
@@ -1717,7 +1717,7 @@ def asignar_manual(
         raise HTTPException(status_code=404, detail="Asignación o franja inválida.")
     _validar_permiso_carrera(user, asig_orm.paralelo.carrera_id, db)
 
-    facade = SighaSchedulingFacade(repo, CPSATGeneradorStrategy(), [BitacoraConsolaObserver()])
+    facade = SighaSchedulingFactory.crear_facade(db)
     try:
         bloque = facade.asignar_bloque_manual(
             periodo=periodo,

@@ -162,3 +162,45 @@ def test_validacion_codigos_institucionales():
         validar_codigo_carrera("A")
     with pytest.raises(HTTPException):
         validar_codigo_carrera("TI 2026")
+
+
+def test_patrones_creacionales_singleton_factory():
+    from app.application.factories.sigha_factory import ConfiguracionSistema, SighaSchedulingFactory
+
+    c1 = ConfiguracionSistema.obtener()
+    c2 = ConfiguracionSistema()
+    assert c1 is c2
+    assert c1.duracion_bloque_horas == 2
+
+    gen = SighaSchedulingFactory.crear_generador("cpsat")
+    assert isinstance(gen, CPSATGeneradorStrategy)
+    with pytest.raises(ValueError):
+        SighaSchedulingFactory.crear_generador("inexistente")
+
+
+def test_propiedades_y_sobrecarga_poo():
+    doc = Docente.desde_dict({
+        "id": 9,
+        "cedula": "1315550002",
+        "nombres": "Ing. María López",
+        "correo": "mlopez@uleam.edu.ec",
+        "max_horas_docencia": 18,
+    })
+    assert doc.max_horas_docencia == 18
+    with pytest.raises(ValueError):
+        doc.max_horas_docencia = 50  # Supera horas_contrato (40h)
+
+    lab = EspacioFisico(1, "Lab-201", TipoEspacio.LABORATORIO, capacidad=35)
+    par_ok = Paralelo(1, 1, 1, 1, "A", Jornada.MATUTINA, num_estudiantes=32)
+    par_excede = Paralelo(2, 1, 1, 1, "B", Jornada.MATUTINA, num_estudiantes=40)
+
+    # Sobrecarga @singledispatchmethod: soporta(int) y soporta(Paralelo)
+    assert lab.soporta(30) is True
+    assert lab.soporta(38) is False
+    assert lab.soporta(par_ok) is True
+    assert lab.soporta(par_excede) is False
+
+    # Sobrecarga de operador __lt__ en FranjaHoraria
+    f_martes = FranjaHoraria(2, 1, Jornada.MATUTINA, 2, "07:00", "09:00")
+    f_lunes = FranjaHoraria(1, 1, Jornada.MATUTINA, 1, "09:00", "11:00")
+    assert f_lunes < f_martes
