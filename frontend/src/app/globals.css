@@ -1,17 +1,38 @@
 @import "tailwindcss";
 
+@page {
+  size: A4 landscape;
+  margin: 10mm;
+}
+
 @media print {
+  html,
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
   .no-print {
     display: none !important;
   }
   .print-only {
     display: block !important;
   }
-  body {
-    background: #ffffff !important;
-    color: #000000 !important;
+  .print-grid {
+    display: grid !important;
   }
   table {
-    font-size: 11px !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    table-layout: fixed !important;
+    font-size: 10px !important;
+    border-collapse: collapse !important;
+  }
+  th,
+  td {
+    padding: 5px 6px !important;
+    height: auto !important;
+    break-inside: avoid !important;
   }
 }

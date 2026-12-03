@@ -119,8 +119,15 @@ class RepositorioHorariosSQL(IRepositorioHorarios):
         )
         return [self._map_franja(r) for r in rows]
 
-    def listar_espacios(self) -> List[EspacioFisico]:
-        return [self._map_espacio(e) for e in self.db.query(EspacioFisicoORM).all()]
+    def listar_espacios(self, institucion_id: Optional[int] = None) -> List[EspacioFisico]:
+        query = self.db.query(EspacioFisicoORM)
+        if institucion_id is not None:
+            query = query.filter(EspacioFisicoORM.institucion_id == institucion_id)
+        return [self._map_espacio(e) for e in query.all()]
+
+    def obtener_institucion_id_periodo(self, periodo_id: int) -> Optional[int]:
+        p = self.db.query(PeriodoORM).filter(PeriodoORM.id == periodo_id).first()
+        return p.institucion_id if p else None
 
     def listar_indisponibilidades(self, periodo_id: int) -> Set[Tuple[int, int]]:
         rows = (

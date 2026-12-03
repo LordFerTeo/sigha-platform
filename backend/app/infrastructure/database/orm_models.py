@@ -1,4 +1,4 @@
-﻿from sqlalchemy import (
+from sqlalchemy import (
     Boolean,
     Column,
     ForeignKey,
@@ -15,6 +15,13 @@ class InstitucionORM(Base):
     id = Column(Integer, primary_key=True, index=True)
     siglas = Column(String(20), unique=True, nullable=False)
     nombre = Column(String(160), nullable=False)
+    subtitulo = Column(
+        String(200),
+        nullable=False,
+        default="Sistema Inteligente de Gestión de Horarios Académicos",
+    )
+    color_primario = Column(String(20), nullable=False, default="#1e40af")
+    logo_url = Column(String(300), nullable=True)
 
 
 class PeriodoORM(Base):
@@ -46,6 +53,10 @@ class UsuarioORM(Base):
     horas_contrato = Column(Integer, default=40)
     max_horas_docencia = Column(Integer, default=20)
     carrera_id = Column(Integer, ForeignKey("carreras.id"), nullable=True)
+    debe_cambiar_clave = Column(Boolean, nullable=False, default=False)
+    activo = Column(Boolean, nullable=False, default=True)
+
+    institucion = relationship("InstitucionORM")
 
 
 class CoordinadorCarreraORM(Base):
@@ -152,7 +163,6 @@ class BloqueHorarioORM(Base):
     espacio = relationship("EspacioFisicoORM")
     franja = relationship("FranjaHorariaORM")
 
-    # LOS 3 CANDADOS UNIQUE A NIVEL DE MOTOR DE BASE DE DATOS (CERO CRUCES IMPOSIBLES)
     __table_args__ = (
         UniqueConstraint("periodo_id", "docente_id", "franja_id", name="uq_periodo_docente_franja"),
         UniqueConstraint("periodo_id", "paralelo_id", "franja_id", name="uq_periodo_paralelo_franja"),
