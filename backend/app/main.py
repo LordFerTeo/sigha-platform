@@ -51,6 +51,11 @@ app.add_middleware(
 app.include_router(auth_router)
 
 
+@app.get("/")
+def root_health():
+    return {"sistema": "SIGHA Enterprise API", "estado": "operativo", "docs": "/docs"}
+
+
 @app.on_event("startup")
 def startup_event():
     poblar_datos_iniciales()
