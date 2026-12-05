@@ -45,6 +45,14 @@ class RepositorioEnMemoriaPrueba(IRepositorioHorarios):
             or (nivel is not None and b.asignacion.paralelo.nivel != nivel)
         ]
 
+    def listar_asignaciones(self,*a,**k): return []
+    def listar_espacios(self,*a,**k): return []
+    def listar_franjas(self,*a,**k): return []
+
+    def listar_asignaciones(self,*a,**k): return []
+    def listar_espacios(self,*a,**k): return []
+    def listar_franjas(self,*a,**k): return []
+
     def listar_indisponibilidades(self, periodo_id: int) -> Set[Tuple[int, int]]:
         return set()
 

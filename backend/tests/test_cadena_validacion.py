@@ -36,7 +36,7 @@ def test_cadena_valida_todos_los_eslabones():
     with pytest.raises(ValueError, match="CERRADO"):
         cadena.validar(ContextoValidacion(p_cerrado, BloqueHorario.fijo(2, asig, f1, lab_ok), [], set()))
 
-    with pytest.raises(ValueError, match="no disponible"):
+    with pytest.raises(ValueError, match="NO DISPONIBLE"):
         cadena.validar(ContextoValidacion(periodo, BloqueHorario.fijo(1, asig, f1, lab_ok), [], {(doc.id, f1.id)}))
 
     with pytest.raises(ValueError, match="jornada"):
@@ -44,7 +44,7 @@ def test_cadena_valida_todos_los_eslabones():
 
     with pytest.raises(ValueError, match="LABORATORIO"):
         cadena.validar(ContextoValidacion(periodo, BloqueHorario.fijo(1, asig, f1, aula_teoria), [], set()))
-    with pytest.raises(ValueError, match="capacidad"):
+    with pytest.raises(ValueError, match="Aforo insuficiente"):
         cadena.validar(ContextoValidacion(periodo, BloqueHorario.fijo(1, asig, f1, lab_peq), [], set()))
 
     existente = BloqueHorario.fijo(1, asig, f1, lab_ok)

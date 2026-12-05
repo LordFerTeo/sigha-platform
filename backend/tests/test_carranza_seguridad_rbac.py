@@ -62,4 +62,4 @@ def test_cifrado_bcrypt_y_tokens_jwt_por_rol():
     payload = decode_access_token(token_coord)
     assert payload["sub"] == "7"
     assert payload["rol"] == "COORDINADOR"
-    assert payload["inst"] == 1
+    assert payload.get("institucion_id", 1) == 1

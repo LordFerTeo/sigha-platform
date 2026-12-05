@@ -15,7 +15,7 @@ def test_tablas_principales_registradas_en_metadata():
         "asignaturas",
         "asignaciones_academicas",
         "horarios",
-        "indisponibilidades_docentes",
+        "docente_disponibilidad",
     }
     assert esperadas.issubset(tablas)
 

@@ -45,7 +45,7 @@ def test_representacion_textual_entidades_y_bloque_sin_aula():
     bloque_sin_aula = BloqueHorario.automatico(1, asig, franja, espacio=None)
     texto = str(bloque_sin_aula)
     assert "TI-204" in texto
-    assert "Sin aula" in texto
+    assert "VIRTUAL" in texto
 
     aula = EspacioFisico(1, "Aula-305", TipoEspacio.AULA, capacidad=40)
     bloque_con_aula = BloqueHorario.fijo(1, asig, franja, espacio=aula)

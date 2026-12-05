@@ -16,7 +16,7 @@ def test_capa_dominio_no_depende_de_infraestructura():
     librerias_prohibidas = {"fastapi", "sqlalchemy", "ortools", "openpyxl", "jose", "bcrypt"}
 
     for archivo in archivos_dominio:
-        arbol = ast.parse(archivo.read_text(encoding="utf-8"))
+        arbol = ast.parse(archivo.read_text(encoding="utf-8-sig"))
         for nodo in ast.walk(arbol):
             if isinstance(nodo, ast.Import):
                 for alias in nodo.names:
